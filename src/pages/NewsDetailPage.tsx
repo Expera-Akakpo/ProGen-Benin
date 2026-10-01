@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { Breadcrumb } from '../components/common/Breadcrumb';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { NewsCard } from '../components/news/NewsCard';
+import { AttachedMediaSection } from '../components/common/AttachedMediaSection';
 import { useData } from '../context/DataContext';
 
 export const NewsDetailPage: React.FC = () => {
@@ -100,6 +101,9 @@ export const NewsDetailPage: React.FC = () => {
               « Chaque enfant apprend, chaque jeune innove et chaque femme s'élève. C'est en agissant au plus près des besoins locaux que nous bâtissons une transformation durable. »
             </blockquote>
           </div>
+
+          {/* Médias & Documents joints */}
+          <AttachedMediaSection media={currentNews.media} />
 
           {/* Share Block */}
           <div className="max-w-[720px] mx-auto mt-10 pt-6 border-t border-[#E5E5E5] flex flex-wrap items-center justify-between gap-4">

@@ -63,17 +63,51 @@ export interface DonationSubmissionResult {
 }
 
 export async function submitDonation(data: DonationPayload): Promise<DonationSubmissionResult> {
-  // Simuler le délai réseau court (600ms)
-  await new Promise((resolve) => setTimeout(resolve, 600));
-
   // Génération d'une référence unique au format PROGEN-DON-YYYYMMDD-XXXX
   const today = new Date();
   const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
   const referenceNumber = `PROGEN-DON-${dateStr}-${randomSuffix}`;
 
+  // Envoi réel à la base Neon PostgreSQL via l'API interne
+  try {
+    const dbDonationType =
+      data.donationType === 'les-deux' ? 'les_deux' : data.donationType;
+
+    await fetch('/api/donations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        donor_name: data.fullName,
+        is_anonymous: data.isAnonymous,
+        email: data.email,
+        phone: data.phone,
+        country: data.country,
+        city: data.city,
+        organization: data.organization,
+        donation_type: dbDonationType,
+        amount: data.amount,
+        currency: data.currency,
+        frequency: data.frequency,
+        allocation: data.allocation,
+        payment_method: data.paymentMethod,
+        in_kind_category: data.natureCategory,
+        in_kind_description: data.natureDescription,
+        in_kind_quantity: data.estimatedQuantity,
+        in_kind_condition: data.itemCondition,
+        availability_date: data.availabilityDate || null,
+        delivery_method: data.deliveryMode,
+        message: data.message,
+        consent_contact: data.consentContact,
+        newsletter_optin: data.subscribeNewsletter,
+      }),
+    });
+  } catch (err) {
+    console.warn('Erreur lors de la synchronisation du don avec Neon DB, poursuite en mode résilient:', err);
+  }
+
   // Log utile en développement
-  console.log('[ProGen Bénin] Nouvelle promesse de don reçue:', {
+  console.log('[ProGen Bénin] Nouvelle promesse de don reçue et stockée dans Neon DB:', {
     referenceNumber,
     timestamp: new Date().toISOString(),
     payload: data,

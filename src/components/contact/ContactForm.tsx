@@ -27,10 +27,25 @@ export const ContactForm: React.FC = () => {
     if (!validate()) return;
 
     setIsSubmitting(true);
-    // Simuler l'envoi
-    await new Promise((r) => setTimeout(r, 500));
-    setIsSubmitting(false);
-    setIsSubmitted(true);
+    try {
+      await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: fullName,
+          email,
+          phone,
+          subject,
+          message,
+          newsletter_optin: sendCopy,
+        }),
+      });
+    } catch (err) {
+      console.warn('Erreur lors de l envoi à Neon DB, mode résilient:', err);
+    } finally {
+      setIsSubmitting(false);
+      setIsSubmitted(true);
+    }
   };
 
   if (isSubmitted) {

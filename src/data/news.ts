@@ -1,4 +1,5 @@
 import { siteImages } from '../assets/images';
+import { MediaItem } from '../types/media';
 
 export type NewsStatus = 'en-cours' | 'termine' | 'a-venir';
 
@@ -13,6 +14,7 @@ export interface NewsItem {
   status: NewsStatus;
   coverImage: string;
   readingTime: string;
+  media?: MediaItem[];
 }
 
 export const newsData: NewsItem[] = [
@@ -27,6 +29,41 @@ export const newsData: NewsItem[] = [
     status: 'en-cours',
     coverImage: siteImages.hygiene,
     readingTime: '4 min',
+    media: [
+      {
+        id: 'news-lca-media-1',
+        name: 'formation_jeunes_filles.jpg',
+        size: 2150000,
+        formattedSize: '2,1 Mo',
+        type: 'image',
+        mimeType: 'image/jpeg',
+        mediaCategory: 'galerie',
+        caption: 'Apprentissage des techniques de couture manuelle',
+        url: siteImages.hygiene,
+      },
+      {
+        id: 'news-lca-media-2',
+        name: 'communaute_scolaire.jpg',
+        size: 1850000,
+        formattedSize: '1,8 Mo',
+        type: 'image',
+        mimeType: 'image/jpeg',
+        mediaCategory: 'galerie',
+        caption: 'Échanges participatifs avec les élèves et les enseignants',
+        url: siteImages.community,
+      },
+      {
+        id: 'news-lca-media-3',
+        name: 'Communique_Presse_ProGen_LCA_2025.pdf',
+        size: 680000,
+        formattedSize: '680 Ko',
+        type: 'document',
+        mimeType: 'application/pdf',
+        mediaCategory: 'document',
+        caption: 'Communiqué de presse officiel — Déploiement des ateliers LCA',
+        url: '#communique-lca',
+      },
+    ],
   },
   {
     slug: 'succes-journee-enfance-epanouie-ganvie-savi',

@@ -12,6 +12,11 @@ import {
   Layers,
   Newspaper,
   Handshake,
+  Paperclip,
+  Database,
+  RefreshCw,
+  Heart,
+  Mail,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { Project, ProjectStatus } from '../data/projects';
@@ -19,12 +24,15 @@ import { NewsItem, NewsStatus } from '../data/news';
 import { PartnerItem } from '../data/partners';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { siteImages } from '../assets/images';
+import { MediaUploadSection } from '../components/admin/MediaUploadSection';
 
 export const AdminPage: React.FC = () => {
   const {
     projects,
     news,
     partners,
+    dbStatus,
+    isSyncing,
     addProject,
     updateProject,
     deleteProject,
@@ -34,11 +42,39 @@ export const AdminPage: React.FC = () => {
     addPartner,
     updatePartner,
     deletePartner,
+    refreshFromDatabase,
     resetToDefaults,
   } = useData();
 
-  const [activeTab, setActiveTab] = useState<'projects' | 'news' | 'partners'>('projects');
+  const [activeTab, setActiveTab] = useState<'projects' | 'news' | 'partners' | 'donations' | 'contacts'>('projects');
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [donationsList, setDonationsList] = useState<any[]>([]);
+  const [contactsList, setContactsList] = useState<any[]>([]);
+  const [loadingList, setLoadingList] = useState(false);
+
+  const fetchDonations = async () => {
+    setLoadingList(true);
+    try {
+      const res = await fetch('/api/donations');
+      if (res.ok) setDonationsList(await res.json());
+    } catch {
+      // ignore
+    } finally {
+      setLoadingList(false);
+    }
+  };
+
+  const fetchContacts = async () => {
+    setLoadingList(true);
+    try {
+      const res = await fetch('/api/contact');
+      if (res.ok) setContactsList(await res.json());
+    } catch {
+      // ignore
+    } finally {
+      setLoadingList(false);
+    }
+  };
 
   const showFeedback = (msg: string) => {
     setFeedbackMessage(msg);
@@ -60,7 +96,10 @@ export const AdminPage: React.FC = () => {
   // ----------------------------------------------------
   const handleOpenProjectModal = (proj?: Project) => {
     if (proj) {
-      setEditingProject(proj);
+      setEditingProject({
+        ...proj,
+        media: proj.media ? [...proj.media] : [],
+      });
     } else {
       setEditingProject({
         slug: 'nouveau-projet-' + Date.now().toString().slice(-4),
@@ -78,6 +117,7 @@ export const AdminPage: React.FC = () => {
         date: new Date().toISOString().slice(0, 10),
         displayDate: 'En cours',
         coverImage: siteImages.hero,
+        media: [],
       });
     }
     setProjectModalOpen(true);
@@ -111,7 +151,10 @@ export const AdminPage: React.FC = () => {
   // ----------------------------------------------------
   const handleOpenNewsModal = (item?: NewsItem) => {
     if (item) {
-      setEditingNews(item);
+      setEditingNews({
+        ...item,
+        media: item.media ? [...item.media] : [],
+      });
     } else {
       setEditingNews({
         slug: 'actualite-' + Date.now().toString().slice(-4),
@@ -128,6 +171,7 @@ export const AdminPage: React.FC = () => {
         status: 'en-cours',
         coverImage: siteImages.hero,
         readingTime: '3 min',
+        media: [],
       });
     }
     setNewsModalOpen(true);
@@ -256,6 +300,47 @@ export const AdminPage: React.FC = () => {
           </div>
         )}
 
+        {/* Neon Database Status Banner */}
+        <div className="bg-white border border-[#E5E5E5] rounded-[6px] p-4 mb-6 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span className="relative flex h-3 w-3">
+                {dbStatus.connected ? (
+                  <>
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+                  </>
+                ) : (
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-amber-500"></span>
+                )}
+              </span>
+              <div className="flex items-center gap-1.5 font-bold text-xs sm:text-sm text-[#1B2A5E]">
+                <Database size={16} className="text-[#1B2A5E]" />
+                <span>
+                  {dbStatus.connected ? 'Base Neon PostgreSQL connectée' : 'Connexion Neon en cours...'}
+                </span>
+              </div>
+            </div>
+
+            {dbStatus.connected && (
+              <span className="text-[11px] font-mono text-stone-500 bg-[#F7F7F5] px-2 py-0.5 rounded-[4px] border border-[#E5E5E5]">
+                {dbStatus.database || 'neondb'} {dbStatus.latencyMs ? `(${dbStatus.latencyMs} ms)` : ''}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => refreshFromDatabase()}
+            disabled={isSyncing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1B2A5E] bg-[#F2E3C6] hover:bg-[#e6d4b4] rounded-[4px] transition-colors disabled:opacity-50"
+            title="Recharger toutes les données depuis le serveur Neon"
+          >
+            <RefreshCw size={13} className={isSyncing ? 'animate-spin' : ''} />
+            <span>{isSyncing ? 'Synchronisation...' : 'Synchroniser avec Neon'}</span>
+          </button>
+        </div>
+
         {/* Counter KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
           <div className="bg-white border border-[#E5E5E5] rounded-[6px] p-4 flex items-center justify-between">
@@ -325,7 +410,37 @@ export const AdminPage: React.FC = () => {
             }`}
           >
             <Handshake size={16} />
-            <span>Partenaires Institutionnels ({partners.length})</span>
+            <span>Partenaires ({partners.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('donations');
+              fetchDonations();
+            }}
+            className={`px-5 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+              activeTab === 'donations'
+                ? 'border-[#1B2A5E] text-[#1B2A5E]'
+                : 'border-transparent text-stone-500 hover:text-[#1B2A5E]'
+            }`}
+          >
+            <Heart size={16} />
+            <span>Dons reçus (Neon DB)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('contacts');
+              fetchContacts();
+            }}
+            className={`px-5 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+              activeTab === 'contacts'
+                ? 'border-[#1B2A5E] text-[#1B2A5E]'
+                : 'border-transparent text-stone-500 hover:text-[#1B2A5E]'
+            }`}
+          >
+            <Mail size={16} />
+            <span>Messages Contact (Neon DB)</span>
           </button>
         </div>
 
@@ -367,9 +482,17 @@ export const AdminPage: React.FC = () => {
                         <strong className="block text-[#1B2A5E] font-bold text-sm">
                           {proj.title}
                         </strong>
-                        <span className="text-[11px] text-stone-500 font-mono">
-                          /{proj.slug}
-                        </span>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-[11px] text-stone-500 font-mono">
+                            /{proj.slug}
+                          </span>
+                          {proj.media && proj.media.length > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[10px] text-[#1B2A5E] bg-[#F2E3C6] font-semibold px-1.5 py-0.2 rounded-[3px]">
+                              <Paperclip size={10} />
+                              {proj.media.length} média{proj.media.length > 1 ? 's' : ''}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <StatusBadge status={proj.status} />
@@ -456,9 +579,17 @@ export const AdminPage: React.FC = () => {
                         <strong className="block text-[#1B2A5E] font-bold text-sm truncate">
                           {item.title}
                         </strong>
-                        <span className="text-[11px] text-stone-500 font-mono">
-                          /{item.slug}
-                        </span>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-[11px] text-stone-500 font-mono">
+                            /{item.slug}
+                          </span>
+                          {item.media && item.media.length > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[10px] text-[#1B2A5E] bg-[#F2E3C6] font-semibold px-1.5 py-0.2 rounded-[3px]">
+                              <Paperclip size={10} />
+                              {item.media.length} média{item.media.length > 1 ? 's' : ''}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <span className="text-xs font-semibold text-stone-600 uppercase">
@@ -595,6 +726,160 @@ export const AdminPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+
+        {/* TAB 4: DONATIONS (NEON DB) */}
+        {activeTab === 'donations' && (
+          <div className="bg-white border border-[#E5E5E5] rounded-[6px] p-6 shadow-xs">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="text-lg font-bold text-[#1B2A5E]">Promesses de Dons (Neon PostgreSQL)</h3>
+                <p className="text-xs text-[#4A4A4A]">
+                  Consultez les intentions de soutien financier et en nature enregistrées directement dans la table <code>donations</code>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={fetchDonations}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1B2A5E] bg-[#F2E3C6] hover:bg-[#e6d4b4] rounded-[4px] transition-colors"
+              >
+                <RefreshCw size={14} className={loadingList ? 'animate-spin' : ''} />
+                <span>Actualiser les dons</span>
+              </button>
+            </div>
+
+            {loadingList ? (
+              <div className="py-12 text-center text-sm text-stone-500">
+                Chargement des dons depuis Neon DB...
+              </div>
+            ) : donationsList.length === 0 ? (
+              <div className="py-12 text-center text-sm text-stone-500">
+                Aucune promesse de don pour le moment dans la table <code>donations</code>.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead className="bg-[#F7F7F5] border-b border-[#E5E5E5] text-[#1B2A5E] uppercase text-[11px] tracking-wider">
+                    <tr>
+                      <th className="py-3 px-4">Donateur</th>
+                      <th className="py-3 px-4">Type</th>
+                      <th className="py-3 px-4">Montant / Matériel</th>
+                      <th className="py-3 px-4">Contact</th>
+                      <th className="py-3 px-4">Date</th>
+                      <th className="py-3 px-4">Statut</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E5E5]">
+                    {donationsList.map((d) => (
+                      <tr key={d.id} className="hover:bg-[#F7F7F5]/50 transition-colors">
+                        <td className="py-3 px-4">
+                          <strong className="block text-[#1B2A5E] font-bold text-sm">
+                            {d.is_anonymous ? 'Anonyme' : d.donor_name || 'Non spécifié'}
+                          </strong>
+                          {d.organization && (
+                            <span className="text-[11px] text-stone-500">{d.organization}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="text-xs uppercase font-semibold text-stone-600 bg-stone-100 px-2 py-0.5 rounded-[3px]">
+                            {d.donation_type}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-medium text-[#1A1A1A]">
+                          {d.amount ? `${Number(d.amount).toLocaleString('fr-FR')} ${d.currency || 'XOF'}` : d.in_kind_category || 'En nature'}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-stone-600">
+                          <div>{d.email}</div>
+                          {d.phone && <div className="text-[11px] text-stone-400">{d.phone}</div>}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-stone-500">
+                          {d.created_at ? new Date(d.created_at).toLocaleDateString('fr-FR') : '-'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="inline-block px-2 py-0.5 text-[11px] font-bold rounded-[3px] bg-amber-50 text-amber-800 border border-amber-200">
+                            {d.status || 'en_attente'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: CONTACTS (NEON DB) */}
+        {activeTab === 'contacts' && (
+          <div className="bg-white border border-[#E5E5E5] rounded-[6px] p-6 shadow-xs">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="text-lg font-bold text-[#1B2A5E]">Messages de Contact (Neon PostgreSQL)</h3>
+                <p className="text-xs text-[#4A4A4A]">
+                  Consultez les messages reçus depuis le formulaire de contact, stockés dans <code>contact_messages</code>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={fetchContacts}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1B2A5E] bg-[#F2E3C6] hover:bg-[#e6d4b4] rounded-[4px] transition-colors"
+              >
+                <RefreshCw size={14} className={loadingList ? 'animate-spin' : ''} />
+                <span>Actualiser les messages</span>
+              </button>
+            </div>
+
+            {loadingList ? (
+              <div className="py-12 text-center text-sm text-stone-500">
+                Chargement des messages depuis Neon DB...
+              </div>
+            ) : contactsList.length === 0 ? (
+              <div className="py-12 text-center text-sm text-stone-500">
+                Aucun message pour le moment dans la table <code>contact_messages</code>.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead className="bg-[#F7F7F5] border-b border-[#E5E5E5] text-[#1B2A5E] uppercase text-[11px] tracking-wider">
+                    <tr>
+                      <th className="py-3 px-4">Expéditeur</th>
+                      <th className="py-3 px-4">Sujet</th>
+                      <th className="py-3 px-4">Message</th>
+                      <th className="py-3 px-4">Date</th>
+                      <th className="py-3 px-4">Statut</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E5E5]">
+                    {contactsList.map((c) => (
+                      <tr key={c.id} className="hover:bg-[#F7F7F5]/50 transition-colors">
+                        <td className="py-3 px-4">
+                          <strong className="block text-[#1B2A5E] font-bold text-sm">
+                            {c.name}
+                          </strong>
+                          <span className="text-xs text-stone-500">{c.email}</span>
+                          {c.phone && <div className="text-[11px] text-stone-400">{c.phone}</div>}
+                        </td>
+                        <td className="py-3 px-4 font-semibold text-[#1A1A1A]">
+                          {c.subject || 'Général'}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-[#4A4A4A] max-w-md">
+                          <p className="line-clamp-2">{c.message}</p>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-stone-500 whitespace-nowrap">
+                          {c.created_at ? new Date(c.created_at).toLocaleDateString('fr-FR') : '-'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="inline-block px-2 py-0.5 text-[11px] font-bold rounded-[3px] bg-blue-50 text-blue-800 border border-blue-200">
+                            {c.status || 'nouveau'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -767,6 +1052,17 @@ export const AdminPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* SECTION: MÉDIAS ET DOCUMENTS */}
+              <MediaUploadSection
+                media={editingProject.media || []}
+                onChange={(updatedMedia) =>
+                  setEditingProject({ ...editingProject, media: updatedMedia })
+                }
+                onSetAsCover={(url) =>
+                  setEditingProject({ ...editingProject, coverImage: url })
+                }
+              />
+
               <div className="pt-3 border-t border-[#E5E5E5] flex justify-end gap-3">
                 <button
                   type="button"
@@ -903,6 +1199,17 @@ export const AdminPage: React.FC = () => {
                   className="w-full bg-white border border-[#E5E5E5] rounded-[4px] p-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                 />
               </div>
+
+              {/* SECTION: MÉDIAS ET DOCUMENTS */}
+              <MediaUploadSection
+                media={editingNews.media || []}
+                onChange={(updatedMedia) =>
+                  setEditingNews({ ...editingNews, media: updatedMedia })
+                }
+                onSetAsCover={(url) =>
+                  setEditingNews({ ...editingNews, coverImage: url })
+                }
+              />
 
               <div className="pt-3 border-t border-[#E5E5E5] flex justify-end gap-3">
                 <button

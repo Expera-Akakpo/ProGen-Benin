@@ -1,4 +1,5 @@
 import { siteImages } from '../assets/images';
+import { MediaItem } from '../types/media';
 
 export type ProjectStatus = 'en-cours' | 'termine' | 'a-venir';
 
@@ -19,6 +20,7 @@ export interface Project {
   displayDate: string;
   coverImage: string;
   gallery?: string[];
+  media?: MediaItem[];
 }
 
 export const projectsData: Project[] = [
@@ -48,6 +50,63 @@ export const projectsData: Project[] = [
     date: '2025-10-15',
     displayDate: 'Octobre 2025 – En cours',
     coverImage: siteImages.hygiene,
+    media: [
+      {
+        id: 'lca-media-1',
+        name: 'atelier_couture_serviettes.jpg',
+        size: 2450000,
+        formattedSize: '2,4 Mo',
+        type: 'image',
+        mimeType: 'image/jpeg',
+        mediaCategory: 'galerie',
+        caption: 'Session pratique de découpe et de couture des tissus lavables',
+        url: siteImages.hygiene,
+      },
+      {
+        id: 'lca-media-2',
+        name: 'sensibilisation_collegiennes.jpg',
+        size: 1980000,
+        formattedSize: '1,9 Mo',
+        type: 'image',
+        mimeType: 'image/jpeg',
+        mediaCategory: 'galerie',
+        caption: 'Cercle d\'échanges sur l\'hygiène et la santé menstruelle',
+        url: siteImages.hero,
+      },
+      {
+        id: 'lca-media-3',
+        name: 'Guide_Technique_Confection_LCA.pdf',
+        size: 1845000,
+        formattedSize: '1,8 Mo',
+        type: 'document',
+        mimeType: 'application/pdf',
+        mediaCategory: 'document',
+        caption: 'Guide technique illustré de fabrication des serviettes hygiéniques réutilisables',
+        url: '#guide-lca',
+      },
+      {
+        id: 'lca-media-4',
+        name: 'Rapport_Impact_Terrain_Zou_Couffo_2025.pdf',
+        size: 3200000,
+        formattedSize: '3,2 Mo',
+        type: 'document',
+        mimeType: 'application/pdf',
+        mediaCategory: 'document',
+        caption: 'Bilan d\'évaluation de la fréquentation scolaire et retours d\'expérience',
+        url: '#rapport-lca',
+      },
+      {
+        id: 'lca-media-5',
+        name: 'Temoignages_Eleves_Atelier_LCA.mp4',
+        size: 14500000,
+        formattedSize: '14,5 Mo',
+        type: 'video',
+        mimeType: 'video/mp4',
+        mediaCategory: 'video',
+        caption: 'Reportage terrain : la parole aux bénéficiaires et aux mères de famille',
+        url: '',
+      },
+    ],
   },
   {
     slug: 'parrainage',

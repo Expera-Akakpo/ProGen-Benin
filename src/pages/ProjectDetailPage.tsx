@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { Breadcrumb } from '../components/common/Breadcrumb';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { ProjectCard } from '../components/projects/ProjectCard';
+import { AttachedMediaSection } from '../components/common/AttachedMediaSection';
 import { useData } from '../context/DataContext';
 
 export const ProjectDetailPage: React.FC = () => {
@@ -145,6 +146,9 @@ export const ProjectDetailPage: React.FC = () => {
               </ul>
             </div>
           )}
+
+          {/* Médias & Documents joints */}
+          <AttachedMediaSection media={project.media} />
 
           {/* Encadré « Soutenir ce projet » */}
           <div className="my-10 p-6 sm:p-8 bg-[#1B2A5E] text-white rounded-xl flex flex-col sm:flex-row items-center justify-between gap-6 shadow-xs">
