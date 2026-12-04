@@ -15,9 +15,10 @@ const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 
 // PostgreSQL Pool for Neon
-const databaseUrl =
-  process.env.DATABASE_URL ||
-  'postgresql://neondb_owner:npg_Z9A5WXdDqBVc@ep-little-block-b5morq05-pooler.c-7.us-east-2.aws.neon.tech/neondb?sslmode=require';
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  console.warn('[ProGen Bénin] DATABASE_URL environment variable is not set.');
+}
 
 const pool = new pg.Pool({
   connectionString: databaseUrl,
@@ -28,9 +29,11 @@ const pool = new pg.Pool({
   idleTimeoutMillis: 30000,
 });
 
-// Ephemeral fallback signing key when SESSION_SECRET is not set in env
-const TOKEN_SECRET =
-  process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+// Signing secret derived from SESSION_SECRET or DATABASE_URL for stateless serverless consistency
+const signingSeed = process.env.SESSION_SECRET || process.env.DATABASE_URL || '';
+const TOKEN_SECRET = signingSeed
+  ? crypto.createHmac('sha256', signingSeed).update('progen-admin-session-v1').digest('hex')
+  : crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 heures
 
 // Raw binary upload parser must run before express.json on /api/upload
@@ -360,7 +363,7 @@ function verifyMagicBytes(ext: string, buf: Buffer): boolean {
 // ----------------------------------------------------------------------------
 // STARTUP DATABASE MIGRATION (Idempotent)
 // ----------------------------------------------------------------------------
-async function ensureDatabaseSchema() {
+export async function ensureDatabaseSchema() {
   try {
     await pool.query(`CREATE EXTENSION IF NOT EXISTS pgcrypto;`);
 
@@ -1568,4 +1571,9 @@ async function startServer() {
   });
 }
 
-startServer();
+export { app };
+
+if (!process.env.VERCEL) {
+  startServer();
+}
+

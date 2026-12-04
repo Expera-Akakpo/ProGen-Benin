@@ -106,6 +106,14 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
           reject(new Error('Votre session a expiré. Veuillez vous reconnecter.'));
           return;
         }
+        if (xhr.status === 413) {
+          reject(
+            new Error(
+              `Le fichier « ${file.name} » dépasse la limite d'envoi autorisée par le serveur.`
+            )
+          );
+          return;
+        }
         try {
           const parsed = JSON.parse(xhr.responseText || '{}');
           if (xhr.status >= 200 && xhr.status < 300 && parsed.url) {
