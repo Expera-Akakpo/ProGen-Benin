@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Project } from '../../data/projects';
 import { StatusBadge } from '../common/StatusBadge';
+import { resolveAssetUrl } from '../../assets/images';
 
 interface ProjectCardProps {
   project: Project;
@@ -9,6 +10,8 @@ interface ProjectCardProps {
 }
 
 export const ProjectCard: React.FC<ProjectCardProps> = ({ project, className = '' }) => {
+  const coverSrc = resolveAssetUrl(project.coverImage);
+
   return (
     <article
       className={`group relative bg-white border border-[#E5E5E5] rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:border-[#1B2A5E]/40 hover:shadow-md ${className}`}
@@ -21,7 +24,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, className = '
         {/* Card Cover Image with 16:9 ratio and rounded top corners */}
         <div className="relative aspect-16/9 w-full bg-[#F2E3C6]/30 overflow-hidden rounded-t-xl border-b border-[#E5E5E5]">
           <img
-            src={project.coverImage}
+            src={coverSrc}
             alt={project.title}
             loading="lazy"
             referrerPolicy="no-referrer"

@@ -7,6 +7,7 @@ import {
   ExternalLink,
   RotateCcw,
   CheckCircle2,
+  AlertCircle,
   X,
   Shield,
   Layers,
@@ -17,16 +18,37 @@ import {
   RefreshCw,
   Heart,
   Mail,
+  Lock,
+  LogOut,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { useAuth } from '../context/AuthContext';
 import { Project, ProjectStatus } from '../data/projects';
 import { NewsItem, NewsStatus } from '../data/news';
 import { PartnerItem } from '../data/partners';
 import { StatusBadge } from '../components/common/StatusBadge';
-import { siteImages } from '../assets/images';
+import { resolveAssetUrl } from '../assets/images';
 import { MediaUploadSection } from '../components/admin/MediaUploadSection';
 
+interface ConfirmDialogState {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void> | void;
+}
+
 export const AdminPage: React.FC = () => {
+  const {
+    token,
+    adminUser,
+    isAuthenticated,
+    login,
+    logout,
+  } = useAuth();
+
   const {
     projects,
     news,
@@ -46,61 +68,125 @@ export const AdminPage: React.FC = () => {
     resetToDefaults,
   } = useData();
 
+  // Auth form states
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+
+  // Console states
   const [activeTab, setActiveTab] = useState<'projects' | 'news' | 'partners' | 'donations' | 'contacts'>('projects');
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [donationsList, setDonationsList] = useState<any[]>([]);
   const [contactsList, setContactsList] = useState<any[]>([]);
   const [loadingList, setLoadingList] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
+  // Modals state
+  const [projectModalOpen, setProjectModalOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [isProjectNew, setIsProjectNew] = useState(false);
+  const [isSavingProject, setIsSavingProject] = useState(false);
+  const [isUploadingProjectMedia, setIsUploadingProjectMedia] = useState(false);
+  const [projectFormError, setProjectFormError] = useState<string | null>(null);
+
+  const [newsModalOpen, setNewsModalOpen] = useState(false);
+  const [editingNews, setEditingNews] = useState<NewsItem | null>(null);
+  const [isNewsNew, setIsNewsNew] = useState(false);
+  const [isSavingNews, setIsSavingNews] = useState(false);
+  const [isUploadingNewsMedia, setIsUploadingNewsMedia] = useState(false);
+  const [newsFormError, setNewsFormError] = useState<string | null>(null);
+
+  const [partnerModalOpen, setPartnerModalOpen] = useState(false);
+  const [editingPartner, setEditingPartner] = useState<PartnerItem | null>(null);
+  const [isPartnerNew, setIsPartnerNew] = useState(false);
+  const [isSavingPartner, setIsSavingPartner] = useState(false);
+  const [partnerFormError, setPartnerFormError] = useState<string | null>(null);
+
+  const showFeedback = (msg: string) => {
+    setErrorBanner(null);
+    setFeedbackMessage(msg);
+    setTimeout(() => setFeedbackMessage(null), 4000);
+  };
+
+  const showError = (msg: string) => {
+    setFeedbackMessage(null);
+    setErrorBanner(msg);
+  };
+
+  // ----------------------------------------------------
+  // Auth handlers
+  // ----------------------------------------------------
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthSubmitting(true);
+    try {
+      await login(authEmail, authPassword);
+      setAuthPassword('');
+    } catch (err: any) {
+      setAuthError(err.message || 'Échec de la connexion.');
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  // ----------------------------------------------------
+  // Protected Lists Fetching
+  // ----------------------------------------------------
   const fetchDonations = async () => {
+    if (!token) return;
     setLoadingList(true);
     try {
-      const res = await fetch('/api/donations');
+      const res = await fetch('/api/donations', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        logout();
+        return;
+      }
       if (res.ok) setDonationsList(await res.json());
     } catch {
-      // ignore
+      showError('Impossible de charger la liste des dons.');
     } finally {
       setLoadingList(false);
     }
   };
 
   const fetchContacts = async () => {
+    if (!token) return;
     setLoadingList(true);
     try {
-      const res = await fetch('/api/contact');
+      const res = await fetch('/api/contact', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        logout();
+        return;
+      }
       if (res.ok) setContactsList(await res.json());
     } catch {
-      // ignore
+      showError('Impossible de charger les messages de contact.');
     } finally {
       setLoadingList(false);
     }
   };
 
-  const showFeedback = (msg: string) => {
-    setFeedbackMessage(msg);
-    setTimeout(() => setFeedbackMessage(null), 3500);
-  };
-
-  // Modals state
-  const [projectModalOpen, setProjectModalOpen] = useState(false);
-  const [editingProject, setEditingProject] = useState<Project | null>(null);
-
-  const [newsModalOpen, setNewsModalOpen] = useState(false);
-  const [editingNews, setEditingNews] = useState<NewsItem | null>(null);
-
-  const [partnerModalOpen, setPartnerModalOpen] = useState(false);
-  const [editingPartner, setEditingPartner] = useState<PartnerItem | null>(null);
-
   // ----------------------------------------------------
   // Project Form Handling
   // ----------------------------------------------------
   const handleOpenProjectModal = (proj?: Project) => {
+    setProjectFormError(null);
     if (proj) {
+      setIsProjectNew(false);
       setEditingProject({
         ...proj,
         media: proj.media ? [...proj.media] : [],
       });
     } else {
+      setIsProjectNew(true);
       setEditingProject({
         slug: 'nouveau-projet-' + Date.now().toString().slice(-4),
         title: '',
@@ -113,49 +199,68 @@ export const AdminPage: React.FC = () => {
         partners: ['Comité de parents'],
         status: 'en-cours',
         category: 'education',
-        categoryLabel: 'Éducation',
+        categoryLabel: 'Éducation & Appui',
         date: new Date().toISOString().slice(0, 10),
         displayDate: 'En cours',
-        coverImage: siteImages.hero,
+        coverImage: '',
         media: [],
       });
     }
     setProjectModalOpen(true);
   };
 
-  const handleSaveProject = (e: React.FormEvent) => {
+  const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingProject || !editingProject.title.trim()) return;
+    if (!editingProject || !editingProject.title.trim() || isUploadingProjectMedia) return;
 
-    const existing = projects.some((p) => p.slug === editingProject.slug);
-    if (existing) {
-      updateProject(editingProject.slug, editingProject);
-      showFeedback(`Projet « ${editingProject.title} » mis à jour avec succès.`);
-    } else {
-      addProject(editingProject);
-      showFeedback(`Nouveau projet « ${editingProject.title} » ajouté avec succès.`);
+    setProjectFormError(null);
+    setIsSavingProject(true);
+    try {
+      if (isProjectNew) {
+        await addProject(editingProject);
+        showFeedback(`Nouveau projet « ${editingProject.title} » enregistré dans Neon DB.`);
+      } else {
+        await updateProject(editingProject.slug, editingProject);
+        showFeedback(`Projet « ${editingProject.title} » mis à jour avec succès.`);
+      }
+      setProjectModalOpen(false);
+      setEditingProject(null);
+    } catch (err: any) {
+      setProjectFormError(err.message || "Erreur lors de l'enregistrement du projet.");
+    } finally {
+      setIsSavingProject(false);
     }
-    setProjectModalOpen(false);
-    setEditingProject(null);
   };
 
   const handleDeleteProject = (slug: string, title: string) => {
-    if (window.confirm(`Confirmez-vous la suppression du projet « ${title} » ?`)) {
-      deleteProject(slug);
-      showFeedback(`Projet « ${title} » supprimé.`);
-    }
+    setConfirmDialog({
+      title: 'Supprimer le projet',
+      message: `Confirmez-vous la suppression définitive du projet « ${title} » ?`,
+      confirmLabel: 'Supprimer',
+      onConfirm: async () => {
+        try {
+          await deleteProject(slug);
+          showFeedback(`Projet « ${title} » supprimé.`);
+        } catch (err: any) {
+          showError(err.message || 'Erreur lors de la suppression.');
+        }
+      },
+    });
   };
 
   // ----------------------------------------------------
   // News Form Handling
   // ----------------------------------------------------
   const handleOpenNewsModal = (item?: NewsItem) => {
+    setNewsFormError(null);
     if (item) {
+      setIsNewsNew(false);
       setEditingNews({
         ...item,
         media: item.media ? [...item.media] : [],
       });
     } else {
+      setIsNewsNew(true);
       setEditingNews({
         slug: 'actualite-' + Date.now().toString().slice(-4),
         title: '',
@@ -169,7 +274,7 @@ export const AdminPage: React.FC = () => {
         }),
         category: 'Terrain',
         status: 'en-cours',
-        coverImage: siteImages.hero,
+        coverImage: '',
         readingTime: '3 min',
         media: [],
       });
@@ -177,36 +282,55 @@ export const AdminPage: React.FC = () => {
     setNewsModalOpen(true);
   };
 
-  const handleSaveNews = (e: React.FormEvent) => {
+  const handleSaveNews = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingNews || !editingNews.title.trim()) return;
+    if (!editingNews || !editingNews.title.trim() || isUploadingNewsMedia) return;
 
-    const existing = news.some((n) => n.slug === editingNews.slug);
-    if (existing) {
-      updateNews(editingNews.slug, editingNews);
-      showFeedback(`Actualité « ${editingNews.title} » mise à jour avec succès.`);
-    } else {
-      addNews(editingNews);
-      showFeedback(`Nouvelle actualité « ${editingNews.title} » publiée avec succès.`);
+    setNewsFormError(null);
+    setIsSavingNews(true);
+    try {
+      if (isNewsNew) {
+        await addNews(editingNews);
+        showFeedback(`Nouvelle actualité « ${editingNews.title} » publiée dans Neon DB.`);
+      } else {
+        await updateNews(editingNews.slug, editingNews);
+        showFeedback(`Actualité « ${editingNews.title} » mise à jour avec succès.`);
+      }
+      setNewsModalOpen(false);
+      setEditingNews(null);
+    } catch (err: any) {
+      setNewsFormError(err.message || "Erreur lors de l'enregistrement de l'actualité.");
+    } finally {
+      setIsSavingNews(false);
     }
-    setNewsModalOpen(false);
-    setEditingNews(null);
   };
 
   const handleDeleteNews = (slug: string, title: string) => {
-    if (window.confirm(`Confirmez-vous la suppression de l'actualité « ${title} » ?`)) {
-      deleteNews(slug);
-      showFeedback(`Actualité « ${title} » supprimée.`);
-    }
+    setConfirmDialog({
+      title: "Supprimer l'actualité",
+      message: `Confirmez-vous la suppression de l'actualité « ${title} » ?`,
+      confirmLabel: 'Supprimer',
+      onConfirm: async () => {
+        try {
+          await deleteNews(slug);
+          showFeedback(`Actualité « ${title} » supprimée.`);
+        } catch (err: any) {
+          showError(err.message || 'Erreur lors de la suppression.');
+        }
+      },
+    });
   };
 
   // ----------------------------------------------------
   // Partner Form Handling
   // ----------------------------------------------------
   const handleOpenPartnerModal = (item?: PartnerItem) => {
+    setPartnerFormError(null);
     if (item) {
+      setIsPartnerNew(false);
       setEditingPartner(item);
     } else {
+      setIsPartnerNew(true);
       setEditingPartner({
         id: 'partenaire-' + Date.now().toString().slice(-4),
         name: '',
@@ -220,40 +344,150 @@ export const AdminPage: React.FC = () => {
     setPartnerModalOpen(true);
   };
 
-  const handleSavePartner = (e: React.FormEvent) => {
+  const handleSavePartner = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPartner || !editingPartner.name.trim()) return;
 
-    const existing = partners.some((p) => p.id === editingPartner.id);
-    if (existing) {
-      updatePartner(editingPartner.id, editingPartner);
-      showFeedback(`Partenaire « ${editingPartner.name} » mis à jour.`);
-    } else {
-      addPartner(editingPartner);
-      showFeedback(`Partenaire « ${editingPartner.name} » ajouté avec succès.`);
+    setPartnerFormError(null);
+    setIsSavingPartner(true);
+    try {
+      if (isPartnerNew) {
+        await addPartner(editingPartner);
+        showFeedback(`Partenaire « ${editingPartner.name} » ajouté avec succès.`);
+      } else {
+        await updatePartner(editingPartner.id, editingPartner);
+        showFeedback(`Partenaire « ${editingPartner.name} » mis à jour.`);
+      }
+      setPartnerModalOpen(false);
+      setEditingPartner(null);
+    } catch (err: any) {
+      setPartnerFormError(err.message || "Erreur lors de l'enregistrement du partenaire.");
+    } finally {
+      setIsSavingPartner(false);
     }
-    setPartnerModalOpen(false);
-    setEditingPartner(null);
   };
 
   const handleDeletePartner = (id: string, name: string) => {
-    if (window.confirm(`Confirmez-vous la suppression du partenaire « ${name} » ?`)) {
-      deletePartner(id);
-      showFeedback(`Partenaire « ${name} » retiré.`);
-    }
+    setConfirmDialog({
+      title: 'Supprimer le partenaire',
+      message: `Confirmez-vous la suppression du partenaire « ${name} » ?`,
+      confirmLabel: 'Supprimer',
+      onConfirm: async () => {
+        try {
+          await deletePartner(id);
+          showFeedback(`Partenaire « ${name} » retiré.`);
+        } catch (err: any) {
+          showError(err.message || 'Erreur lors de la suppression.');
+        }
+      },
+    });
   };
 
   const handleResetData = () => {
-    if (
-      window.confirm(
-        'Voulez-vous réinitialiser toutes les données aux valeurs par défaut de l’ONG ? Toutes les modifications locales seront remplacées.'
-      )
-    ) {
-      resetToDefaults();
-      showFeedback('Données réinitialisées avec succès aux valeurs d’origine.');
-    }
+    setConfirmDialog({
+      title: 'Réinitialiser le cache local',
+      message:
+        'Voulez-vous vider le cache local et recharger les données depuis la base Neon PostgreSQL ?',
+      confirmLabel: 'Réinitialiser',
+      onConfirm: async () => {
+        resetToDefaults();
+        await refreshFromDatabase();
+        showFeedback('Cache local réinitialisé et synchronisé.');
+      },
+    });
   };
 
+  // =========================================================================
+  // AUTHENTICATION GATE (Always shown when unauthenticated on /admin)
+  // =========================================================================
+  if (!isAuthenticated) {
+    return (
+      <div className="py-12 sm:py-16 bg-[#F7F7F5] min-h-[82vh] flex items-center justify-center px-4">
+        <div className="bg-white border border-[#E5E5E5] rounded-xl max-w-md w-full p-7 sm:p-8 shadow-sm">
+          <div className="flex flex-col items-center text-center mb-6">
+            <div className="w-14 h-14 rounded-full bg-[#1B2A5E] text-[#F2E3C6] flex items-center justify-center mb-4 shadow-xs">
+              <Lock size={24} />
+            </div>
+            <span className="text-[11px] font-bold uppercase tracking-widest text-[#1B2A5E] bg-[#F2E3C6] px-2.5 py-0.5 rounded-[4px] mb-2">
+              ONG ProGen Bénin
+            </span>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#1B2A5E]">
+              Connexion Administrateur
+            </h1>
+            <p className="text-xs sm:text-sm text-[#4A4A4A] mt-1.5 leading-relaxed">
+              Veuillez saisir votre email et votre mot de passe pour accéder à la console de gestion.
+            </p>
+          </div>
+
+          {authError && (
+            <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-[6px] text-xs text-rose-800 flex items-start gap-2">
+              <AlertCircle size={16} className="text-rose-600 shrink-0 mt-0.5" />
+              <span>{authError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleLoginSubmit} className="space-y-4 text-sm">
+            <div>
+              <label className="block text-xs font-semibold text-[#1A1A1A] mb-1">
+                Adresse email *
+              </label>
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                placeholder="admin@progenbenin.org"
+                className="w-full bg-white border border-[#E5E5E5] rounded-[6px] px-3 py-2.5 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#1A1A1A] mb-1">
+                Mot de passe *
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  className="w-full bg-white border border-[#E5E5E5] rounded-[6px] pl-3 pr-10 py-2.5 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-[#1B2A5E]"
+                  aria-label="Afficher ou masquer le mot de passe"
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={authSubmitting}
+              className="w-full py-2.5 bg-[#1B2A5E] hover:bg-[#131F45] text-white font-bold text-sm rounded-[6px] transition-colors disabled:opacity-50"
+            >
+              {authSubmitting ? 'Vérification...' : 'Se connecter'}
+            </button>
+          </form>
+
+          <div className="mt-6 pt-4 border-t border-[#E5E5E5] text-center">
+            <Link to="/" className="text-xs font-semibold text-[#1B2A5E] hover:underline">
+              ← Retourner sur le site public
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // AUTHENTICATED ADMIN CONSOLE
+  // =========================================================================
   return (
     <div className="py-8 bg-[#F7F7F5] min-h-[85vh]">
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8">
@@ -263,24 +497,29 @@ export const AdminPage: React.FC = () => {
             <div className="flex items-center gap-2 text-xs font-bold text-[#1B2A5E] uppercase tracking-wider mb-1">
               <Shield size={16} />
               <span>Console d'administration officielle</span>
+              {adminUser && (
+                <span className="ml-1 px-2 py-0.5 text-[10px] font-semibold bg-[#F2E3C6] text-[#1B2A5E] rounded-[3px] normal-case tracking-normal">
+                  {adminUser.email}
+                </span>
+              )}
             </div>
             <h1 className="text-2xl font-bold text-[#1B2A5E]">
               Gestion des contenus — ProGen Bénin
             </h1>
             <p className="text-xs text-[#4A4A4A] mt-0.5">
-              Ajoutez, modifiez ou supprimez des projets, des actualités et des partenaires. Les changements sont immédiatement actifs sur tout le site.
+              Ajoutez, modifiez ou supprimez des projets, des actualités, des images et des cahiers des charges PDF.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleResetData}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-stone-600 bg-[#F7F7F5] hover:bg-[#EAEAEA] border border-[#E5E5E5] rounded-[4px] transition-colors"
-              title="Restaurer la liste initiale de projets et actualités"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-stone-600 bg-[#F7F7F5] hover:bg-[#EAEAEA] border border-[#E5E5E5] rounded-[4px] transition-colors"
+              title="Vider le cache local et recharger depuis Neon DB"
             >
               <RotateCcw size={14} />
-              <span>Réinitialiser par défaut</span>
+              <span>Actualiser le cache</span>
             </button>
             <Link
               to="/"
@@ -289,14 +528,34 @@ export const AdminPage: React.FC = () => {
               <ExternalLink size={14} />
               <span>Voir le site</span>
             </Link>
+            <button
+              type="button"
+              onClick={logout}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-[4px] transition-colors"
+            >
+              <LogOut size={14} />
+              <span>Déconnexion</span>
+            </button>
           </div>
         </div>
 
-        {/* Feedback Alert Toast */}
+        {/* Feedback / Error Alerts */}
         {feedbackMessage && (
-          <div className="mb-6 p-4 bg-[#E7F3EC] border border-[#2E7D5B]/30 rounded-[4px] flex items-center gap-3 text-xs sm:text-sm text-[#2E7D5B] font-medium animate-in fade-in">
+          <div className="mb-6 p-4 bg-[#E7F3EC] border border-[#2E7D5B]/30 rounded-[4px] flex items-center gap-3 text-xs sm:text-sm text-[#2E7D5B] font-medium">
             <CheckCircle2 size={18} />
             <span>{feedbackMessage}</span>
+          </div>
+        )}
+
+        {errorBanner && (
+          <div className="mb-6 p-4 bg-rose-50 border border-rose-200 rounded-[4px] flex items-center justify-between gap-3 text-xs sm:text-sm text-rose-800 font-medium">
+            <div className="flex items-center gap-2">
+              <AlertCircle size={18} className="text-rose-600 shrink-0" />
+              <span>{errorBanner}</span>
+            </div>
+            <button type="button" onClick={() => setErrorBanner(null)}>
+              <X size={16} />
+            </button>
           </div>
         )}
 
@@ -334,7 +593,6 @@ export const AdminPage: React.FC = () => {
             onClick={() => refreshFromDatabase()}
             disabled={isSyncing}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1B2A5E] bg-[#F2E3C6] hover:bg-[#e6d4b4] rounded-[4px] transition-colors disabled:opacity-50"
-            title="Recharger toutes les données depuis le serveur Neon"
           >
             <RefreshCw size={13} className={isSyncing ? 'animate-spin' : ''} />
             <span>{isSyncing ? 'Synchronisation...' : 'Synchroniser avec Neon'}</span>
@@ -375,11 +633,11 @@ export const AdminPage: React.FC = () => {
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-[#E5E5E5] mb-6 gap-2">
+        <div className="flex overflow-x-auto border-b border-[#E5E5E5] mb-6 gap-2">
           <button
             type="button"
             onClick={() => setActiveTab('projects')}
-            className={`px-5 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-4 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
               activeTab === 'projects'
                 ? 'border-[#1B2A5E] text-[#1B2A5E]'
                 : 'border-transparent text-stone-500 hover:text-[#1B2A5E]'
@@ -391,19 +649,19 @@ export const AdminPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('news')}
-            className={`px-5 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-4 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
               activeTab === 'news'
                 ? 'border-[#1B2A5E] text-[#1B2A5E]'
                 : 'border-transparent text-stone-500 hover:text-[#1B2A5E]'
             }`}
           >
             <Newspaper size={16} />
-            <span>Actualités & Communiqués ({news.length})</span>
+            <span>Actualités & Réalisations ({news.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('partners')}
-            className={`px-5 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-4 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
               activeTab === 'partners'
                 ? 'border-[#1B2A5E] text-[#1B2A5E]'
                 : 'border-transparent text-stone-500 hover:text-[#1B2A5E]'
@@ -418,14 +676,14 @@ export const AdminPage: React.FC = () => {
               setActiveTab('donations');
               fetchDonations();
             }}
-            className={`px-5 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-4 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
               activeTab === 'donations'
                 ? 'border-[#1B2A5E] text-[#1B2A5E]'
                 : 'border-transparent text-stone-500 hover:text-[#1B2A5E]'
             }`}
           >
             <Heart size={16} />
-            <span>Dons reçus (Neon DB)</span>
+            <span>Dons reçus</span>
           </button>
           <button
             type="button"
@@ -433,14 +691,14 @@ export const AdminPage: React.FC = () => {
               setActiveTab('contacts');
               fetchContacts();
             }}
-            className={`px-5 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-4 py-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
               activeTab === 'contacts'
                 ? 'border-[#1B2A5E] text-[#1B2A5E]'
                 : 'border-transparent text-stone-500 hover:text-[#1B2A5E]'
             }`}
           >
             <Mail size={16} />
-            <span>Messages Contact (Neon DB)</span>
+            <span>Messages Contact</span>
           </button>
         </div>
 
@@ -479,19 +737,28 @@ export const AdminPage: React.FC = () => {
                   {projects.map((proj) => (
                     <tr key={proj.slug} className="hover:bg-[#F7F7F5]/50 transition-colors">
                       <td className="py-3 px-4">
-                        <strong className="block text-[#1B2A5E] font-bold text-sm">
-                          {proj.title}
-                        </strong>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-[11px] text-stone-500 font-mono">
-                            /{proj.slug}
-                          </span>
-                          {proj.media && proj.media.length > 0 && (
-                            <span className="inline-flex items-center gap-1 text-[10px] text-[#1B2A5E] bg-[#F2E3C6] font-semibold px-1.5 py-0.2 rounded-[3px]">
-                              <Paperclip size={10} />
-                              {proj.media.length} média{proj.media.length > 1 ? 's' : ''}
-                            </span>
-                          )}
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={resolveAssetUrl(proj.coverImage)}
+                            alt={proj.title}
+                            className="w-12 h-9 rounded-[4px] object-cover border border-[#E5E5E5] shrink-0"
+                          />
+                          <div>
+                            <strong className="block text-[#1B2A5E] font-bold text-sm">
+                              {proj.title}
+                            </strong>
+                            <div className="flex items-center gap-2 mt-0.5">
+                              <span className="text-[11px] text-stone-500 font-mono">
+                                /{proj.slug}
+                              </span>
+                              {proj.media && proj.media.length > 0 && (
+                                <span className="inline-flex items-center gap-1 text-[10px] text-[#1B2A5E] bg-[#F2E3C6] font-semibold px-1.5 py-0.2 rounded-[3px]">
+                                  <Paperclip size={10} />
+                                  {proj.media.length} média{proj.media.length > 1 ? 's' : ''}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -502,14 +769,11 @@ export const AdminPage: React.FC = () => {
                           {proj.categoryLabel}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-xs text-stone-500">
-                        {proj.displayDate}
-                      </td>
+                      <td className="py-3 px-4 text-xs text-stone-500">{proj.displayDate}</td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
                           <Link
                             to={`/projets/${proj.slug}`}
-                            target="_blank"
                             className="p-1.5 text-stone-500 hover:text-[#1B2A5E] rounded-xs"
                             title="Voir la page du projet"
                           >
@@ -546,7 +810,9 @@ export const AdminPage: React.FC = () => {
           <div className="bg-white border border-[#E5E5E5] rounded-[6px] p-6 shadow-xs">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h3 className="text-lg font-bold text-[#1B2A5E]">Liste des Actualités</h3>
+                <h3 className="text-lg font-bold text-[#1B2A5E]">
+                  Liste des Actualités & Réalisations
+                </h3>
                 <p className="text-xs text-[#4A4A4A]">
                   Gérez les communiqués, comptes-rendus de terrain et bilans d'ateliers.
                 </p>
@@ -576,19 +842,28 @@ export const AdminPage: React.FC = () => {
                   {news.map((item) => (
                     <tr key={item.slug} className="hover:bg-[#F7F7F5]/50 transition-colors">
                       <td className="py-3 px-4 max-w-md">
-                        <strong className="block text-[#1B2A5E] font-bold text-sm truncate">
-                          {item.title}
-                        </strong>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-[11px] text-stone-500 font-mono">
-                            /{item.slug}
-                          </span>
-                          {item.media && item.media.length > 0 && (
-                            <span className="inline-flex items-center gap-1 text-[10px] text-[#1B2A5E] bg-[#F2E3C6] font-semibold px-1.5 py-0.2 rounded-[3px]">
-                              <Paperclip size={10} />
-                              {item.media.length} média{item.media.length > 1 ? 's' : ''}
-                            </span>
-                          )}
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={resolveAssetUrl(item.coverImage)}
+                            alt={item.title}
+                            className="w-12 h-9 rounded-[4px] object-cover border border-[#E5E5E5] shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <strong className="block text-[#1B2A5E] font-bold text-sm truncate">
+                              {item.title}
+                            </strong>
+                            <div className="flex items-center gap-2 mt-0.5">
+                              <span className="text-[11px] text-stone-500 font-mono">
+                                /{item.slug}
+                              </span>
+                              {item.media && item.media.length > 0 && (
+                                <span className="inline-flex items-center gap-1 text-[10px] text-[#1B2A5E] bg-[#F2E3C6] font-semibold px-1.5 py-0.2 rounded-[3px]">
+                                  <Paperclip size={10} />
+                                  {item.media.length} média{item.media.length > 1 ? 's' : ''}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -599,14 +874,11 @@ export const AdminPage: React.FC = () => {
                       <td className="py-3 px-4">
                         <StatusBadge status={item.status} />
                       </td>
-                      <td className="py-3 px-4 text-xs text-stone-500">
-                        {item.displayDate}
-                      </td>
+                      <td className="py-3 px-4 text-xs text-stone-500">{item.displayDate}</td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
                           <Link
                             to={`/actualites/${item.slug}`}
-                            target="_blank"
                             className="p-1.5 text-stone-500 hover:text-[#1B2A5E] rounded-xs"
                             title="Voir l'article"
                           >
@@ -687,9 +959,7 @@ export const AdminPage: React.FC = () => {
                           {part.category}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-xs text-[#4A4A4A]">
-                        {part.location}
-                      </td>
+                      <td className="py-3 px-4 text-xs text-[#4A4A4A]">{part.location}</td>
                       <td className="py-3 px-4 text-xs text-[#1B2A5E]">
                         <a
                           href={part.websiteUrl}
@@ -729,14 +999,16 @@ export const AdminPage: React.FC = () => {
           </div>
         )}
 
-        {/* TAB 4: DONATIONS (NEON DB) */}
+        {/* TAB 4: DONATIONS */}
         {activeTab === 'donations' && (
           <div className="bg-white border border-[#E5E5E5] rounded-[6px] p-6 shadow-xs">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h3 className="text-lg font-bold text-[#1B2A5E]">Promesses de Dons (Neon PostgreSQL)</h3>
+                <h3 className="text-lg font-bold text-[#1B2A5E]">
+                  Promesses de Dons (Neon PostgreSQL)
+                </h3>
                 <p className="text-xs text-[#4A4A4A]">
-                  Consultez les intentions de soutien financier et en nature enregistrées directement dans la table <code>donations</code>.
+                  Intentions de soutien financier et en nature enregistrées en base sécurisée.
                 </p>
               </div>
               <button
@@ -755,7 +1027,7 @@ export const AdminPage: React.FC = () => {
               </div>
             ) : donationsList.length === 0 ? (
               <div className="py-12 text-center text-sm text-stone-500">
-                Aucune promesse de don pour le moment dans la table <code>donations</code>.
+                Aucune promesse de don enregistrée pour le moment.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -787,7 +1059,9 @@ export const AdminPage: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-3 px-4 font-medium text-[#1A1A1A]">
-                          {d.amount ? `${Number(d.amount).toLocaleString('fr-FR')} ${d.currency || 'XOF'}` : d.in_kind_category || 'En nature'}
+                          {d.amount
+                            ? `${Number(d.amount).toLocaleString('fr-FR')} ${d.currency || 'XOF'}`
+                            : d.in_kind_category || 'En nature'}
                         </td>
                         <td className="py-3 px-4 text-xs text-stone-600">
                           <div>{d.email}</div>
@@ -810,14 +1084,16 @@ export const AdminPage: React.FC = () => {
           </div>
         )}
 
-        {/* TAB 5: CONTACTS (NEON DB) */}
+        {/* TAB 5: CONTACTS */}
         {activeTab === 'contacts' && (
           <div className="bg-white border border-[#E5E5E5] rounded-[6px] p-6 shadow-xs">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h3 className="text-lg font-bold text-[#1B2A5E]">Messages de Contact (Neon PostgreSQL)</h3>
+                <h3 className="text-lg font-bold text-[#1B2A5E]">
+                  Messages de Contact (Neon PostgreSQL)
+                </h3>
                 <p className="text-xs text-[#4A4A4A]">
-                  Consultez les messages reçus depuis le formulaire de contact, stockés dans <code>contact_messages</code>.
+                  Messages reçus depuis le formulaire de contact institutionnel.
                 </p>
               </div>
               <button
@@ -836,7 +1112,7 @@ export const AdminPage: React.FC = () => {
               </div>
             ) : contactsList.length === 0 ? (
               <div className="py-12 text-center text-sm text-stone-500">
-                Aucun message pour le moment dans la table <code>contact_messages</code>.
+                Aucun message reçu pour le moment.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -885,6 +1161,38 @@ export const AdminPage: React.FC = () => {
       </div>
 
       {/* ========================================================================= */}
+      {/* MODAL CONFIRMATION */}
+      {/* ========================================================================= */}
+      {confirmDialog && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60">
+          <div className="bg-white rounded-[8px] max-w-md w-full p-6 shadow-xl">
+            <h3 className="text-base font-bold text-[#1B2A5E] mb-2">{confirmDialog.title}</h3>
+            <p className="text-sm text-[#4A4A4A] mb-6">{confirmDialog.message}</p>
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmDialog(null)}
+                className="px-4 py-2 border border-[#E5E5E5] rounded-[4px] text-xs font-semibold text-[#4A4A4A] hover:bg-stone-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const fn = confirmDialog.onConfirm;
+                  setConfirmDialog(null);
+                  await fn();
+                }}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-[4px] text-xs font-bold"
+              >
+                {confirmDialog.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
       {/* MODAL / FORMULAIRE PROJET */}
       {/* ========================================================================= */}
       {projectModalOpen && editingProject && (
@@ -892,9 +1200,7 @@ export const AdminPage: React.FC = () => {
           <div className="bg-white rounded-[6px] max-w-2xl w-full p-6 sm:p-8 max-h-[90vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] mb-5">
               <h3 className="text-lg font-bold text-[#1B2A5E]">
-                {projects.some((p) => p.slug === editingProject.slug)
-                  ? 'Modifier le projet'
-                  : 'Créer un nouveau projet'}
+                {isProjectNew ? 'Créer un nouveau projet' : 'Modifier le projet'}
               </h3>
               <button
                 type="button"
@@ -904,6 +1210,13 @@ export const AdminPage: React.FC = () => {
                 <X size={20} />
               </button>
             </div>
+
+            {projectFormError && (
+              <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-[6px] text-xs text-rose-800 flex items-center gap-2">
+                <AlertCircle size={16} className="text-rose-600 shrink-0" />
+                <span>{projectFormError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleSaveProject} className="space-y-4 text-xs sm:text-sm">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -915,7 +1228,9 @@ export const AdminPage: React.FC = () => {
                     type="text"
                     required
                     value={editingProject.title}
-                    onChange={(e) => setEditingProject({ ...editingProject, title: e.target.value })}
+                    onChange={(e) =>
+                      setEditingProject((prev) => (prev ? { ...prev, title: e.target.value } : prev))
+                    }
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   />
                 </div>
@@ -926,9 +1241,12 @@ export const AdminPage: React.FC = () => {
                   <input
                     type="text"
                     required
+                    disabled={!isProjectNew}
                     value={editingProject.slug}
-                    onChange={(e) => setEditingProject({ ...editingProject, slug: e.target.value })}
-                    className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden font-mono"
+                    onChange={(e) =>
+                      setEditingProject((prev) => (prev ? { ...prev, slug: e.target.value } : prev))
+                    }
+                    className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden font-mono disabled:bg-stone-100 disabled:text-stone-500"
                   />
                 </div>
               </div>
@@ -939,10 +1257,9 @@ export const AdminPage: React.FC = () => {
                   <select
                     value={editingProject.status}
                     onChange={(e) =>
-                      setEditingProject({
-                        ...editingProject,
-                        status: e.target.value as ProjectStatus,
-                      })
+                      setEditingProject((prev) =>
+                        prev ? { ...prev, status: e.target.value as ProjectStatus } : prev
+                      )
                     }
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   >
@@ -957,7 +1274,7 @@ export const AdminPage: React.FC = () => {
                   <select
                     value={editingProject.category}
                     onChange={(e) => {
-                      const cat = e.target.value as any;
+                      const cat = e.target.value as Project['category'];
                       const labels: Record<string, string> = {
                         education: 'Éducation & Appui',
                         stem: 'Filles & STEM',
@@ -966,11 +1283,15 @@ export const AdminPage: React.FC = () => {
                         inclusion: 'Inclusion & Handicap',
                         communaute: 'Solidarité Communautaire',
                       };
-                      setEditingProject({
-                        ...editingProject,
-                        category: cat,
-                        categoryLabel: labels[cat] || 'Général',
-                      });
+                      setEditingProject((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              category: cat,
+                              categoryLabel: labels[cat] || 'Général',
+                            }
+                          : prev
+                      );
                     }}
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   >
@@ -989,7 +1310,9 @@ export const AdminPage: React.FC = () => {
                     type="text"
                     value={editingProject.displayDate}
                     onChange={(e) =>
-                      setEditingProject({ ...editingProject, displayDate: e.target.value })
+                      setEditingProject((prev) =>
+                        prev ? { ...prev, displayDate: e.target.value } : prev
+                      )
                     }
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   />
@@ -1003,7 +1326,9 @@ export const AdminPage: React.FC = () => {
                 <textarea
                   rows={2}
                   value={editingProject.summary}
-                  onChange={(e) => setEditingProject({ ...editingProject, summary: e.target.value })}
+                  onChange={(e) =>
+                    setEditingProject((prev) => (prev ? { ...prev, summary: e.target.value } : prev))
+                  }
                   className="w-full bg-white border border-[#E5E5E5] rounded-[4px] p-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                 />
               </div>
@@ -1016,7 +1341,9 @@ export const AdminPage: React.FC = () => {
                   rows={4}
                   value={editingProject.description}
                   onChange={(e) =>
-                    setEditingProject({ ...editingProject, description: e.target.value })
+                    setEditingProject((prev) =>
+                      prev ? { ...prev, description: e.target.value } : prev
+                    )
                   }
                   className="w-full bg-white border border-[#E5E5E5] rounded-[4px] p-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                 />
@@ -1031,10 +1358,17 @@ export const AdminPage: React.FC = () => {
                     type="text"
                     value={editingProject.zones.join(', ')}
                     onChange={(e) =>
-                      setEditingProject({
-                        ...editingProject,
-                        zones: e.target.value.split(',').map((s) => s.trim()),
-                      })
+                      setEditingProject((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              zones: e.target.value
+                                .split(',')
+                                .map((s) => s.trim())
+                                .filter(Boolean),
+                            }
+                          : prev
+                      )
                     }
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   />
@@ -1045,21 +1379,51 @@ export const AdminPage: React.FC = () => {
                     type="text"
                     value={editingProject.beneficiaries}
                     onChange={(e) =>
-                      setEditingProject({ ...editingProject, beneficiaries: e.target.value })
+                      setEditingProject((prev) =>
+                        prev ? { ...prev, beneficiaries: e.target.value } : prev
+                      )
                     }
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   />
                 </div>
               </div>
 
+              {/* Aperçu couverture actuelle */}
+              <div className="p-3 bg-[#F7F7F5] border border-[#E5E5E5] rounded-[8px] flex items-center gap-3">
+                {editingProject.coverImage ? (
+                  <img
+                    src={resolveAssetUrl(editingProject.coverImage)}
+                    alt="Aperçu couverture"
+                    className="w-20 h-14 rounded-[6px] object-cover border border-[#E5E5E5] shrink-0"
+                  />
+                ) : (
+                  <div className="w-20 h-14 rounded-[6px] bg-stone-200 flex items-center justify-center text-stone-500 shrink-0">
+                    <ImageIcon size={20} />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#1B2A5E]">Image principale du projet</p>
+                  <p className="text-[11px] text-stone-500">
+                    {editingProject.coverImage
+                      ? 'Cette image sera affichée sur la carte et en en-tête du projet.'
+                      : 'Ajoutez une image ci-dessous : la première photo téléversée deviendra automatiquement l’image principale.'}
+                  </p>
+                </div>
+              </div>
+
               {/* SECTION: MÉDIAS ET DOCUMENTS */}
               <MediaUploadSection
                 media={editingProject.media || []}
-                onChange={(updatedMedia) =>
-                  setEditingProject({ ...editingProject, media: updatedMedia })
-                }
-                onSetAsCover={(url) =>
-                  setEditingProject({ ...editingProject, coverImage: url })
+                onUploadingChange={setIsUploadingProjectMedia}
+                onChange={(updatedMedia, nextCoverUrl) =>
+                  setEditingProject((prev) => {
+                    if (!prev) return prev;
+                    return {
+                      ...prev,
+                      media: updatedMedia,
+                      ...(nextCoverUrl !== undefined ? { coverImage: nextCoverUrl } : {}),
+                    };
+                  })
                 }
               />
 
@@ -1073,9 +1437,14 @@ export const AdminPage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#1B2A5E] hover:bg-[#131F45] text-white rounded-[4px] text-xs font-bold"
+                  disabled={isSavingProject || isUploadingProjectMedia}
+                  className="px-5 py-2 bg-[#1B2A5E] hover:bg-[#131F45] text-white rounded-[4px] text-xs font-bold disabled:opacity-50"
                 >
-                  Enregistrer le projet
+                  {isUploadingProjectMedia
+                    ? 'Envoi des fichiers...'
+                    : isSavingProject
+                    ? 'Enregistrement...'
+                    : 'Enregistrer le projet'}
                 </button>
               </div>
             </form>
@@ -1091,9 +1460,7 @@ export const AdminPage: React.FC = () => {
           <div className="bg-white rounded-[6px] max-w-2xl w-full p-6 sm:p-8 max-h-[90vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] mb-5">
               <h3 className="text-lg font-bold text-[#1B2A5E]">
-                {news.some((n) => n.slug === editingNews.slug)
-                  ? "Modifier l'actualité"
-                  : 'Publier une nouvelle actualité'}
+                {isNewsNew ? 'Publier une nouvelle actualité' : "Modifier l'actualité"}
               </h3>
               <button
                 type="button"
@@ -1103,6 +1470,13 @@ export const AdminPage: React.FC = () => {
                 <X size={20} />
               </button>
             </div>
+
+            {newsFormError && (
+              <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-[6px] text-xs text-rose-800 flex items-center gap-2">
+                <AlertCircle size={16} className="text-rose-600 shrink-0" />
+                <span>{newsFormError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleSaveNews} className="space-y-4 text-xs sm:text-sm">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1114,7 +1488,9 @@ export const AdminPage: React.FC = () => {
                     type="text"
                     required
                     value={editingNews.title}
-                    onChange={(e) => setEditingNews({ ...editingNews, title: e.target.value })}
+                    onChange={(e) =>
+                      setEditingNews((prev) => (prev ? { ...prev, title: e.target.value } : prev))
+                    }
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   />
                 </div>
@@ -1125,9 +1501,12 @@ export const AdminPage: React.FC = () => {
                   <input
                     type="text"
                     required
+                    disabled={!isNewsNew}
                     value={editingNews.slug}
-                    onChange={(e) => setEditingNews({ ...editingNews, slug: e.target.value })}
-                    className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden font-mono"
+                    onChange={(e) =>
+                      setEditingNews((prev) => (prev ? { ...prev, slug: e.target.value } : prev))
+                    }
+                    className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden font-mono disabled:bg-stone-100 disabled:text-stone-500"
                   />
                 </div>
               </div>
@@ -1138,7 +1517,9 @@ export const AdminPage: React.FC = () => {
                   <select
                     value={editingNews.category}
                     onChange={(e) =>
-                      setEditingNews({ ...editingNews, category: e.target.value as any })
+                      setEditingNews((prev) =>
+                        prev ? { ...prev, category: e.target.value as NewsItem['category'] } : prev
+                      )
                     }
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   >
@@ -1155,7 +1536,9 @@ export const AdminPage: React.FC = () => {
                   <select
                     value={editingNews.status}
                     onChange={(e) =>
-                      setEditingNews({ ...editingNews, status: e.target.value as NewsStatus })
+                      setEditingNews((prev) =>
+                        prev ? { ...prev, status: e.target.value as NewsStatus } : prev
+                      )
                     }
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   >
@@ -1170,7 +1553,11 @@ export const AdminPage: React.FC = () => {
                   <input
                     type="text"
                     value={editingNews.displayDate}
-                    onChange={(e) => setEditingNews({ ...editingNews, displayDate: e.target.value })}
+                    onChange={(e) =>
+                      setEditingNews((prev) =>
+                        prev ? { ...prev, displayDate: e.target.value } : prev
+                      )
+                    }
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   />
                 </div>
@@ -1183,7 +1570,9 @@ export const AdminPage: React.FC = () => {
                 <textarea
                   rows={2}
                   value={editingNews.excerpt}
-                  onChange={(e) => setEditingNews({ ...editingNews, excerpt: e.target.value })}
+                  onChange={(e) =>
+                    setEditingNews((prev) => (prev ? { ...prev, excerpt: e.target.value } : prev))
+                  }
                   className="w-full bg-white border border-[#E5E5E5] rounded-[4px] p-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                 />
               </div>
@@ -1195,19 +1584,49 @@ export const AdminPage: React.FC = () => {
                 <textarea
                   rows={5}
                   value={editingNews.content}
-                  onChange={(e) => setEditingNews({ ...editingNews, content: e.target.value })}
+                  onChange={(e) =>
+                    setEditingNews((prev) => (prev ? { ...prev, content: e.target.value } : prev))
+                  }
                   className="w-full bg-white border border-[#E5E5E5] rounded-[4px] p-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                 />
+              </div>
+
+              {/* Aperçu couverture actuelle */}
+              <div className="p-3 bg-[#F7F7F5] border border-[#E5E5E5] rounded-[8px] flex items-center gap-3">
+                {editingNews.coverImage ? (
+                  <img
+                    src={resolveAssetUrl(editingNews.coverImage)}
+                    alt="Aperçu couverture"
+                    className="w-20 h-14 rounded-[6px] object-cover border border-[#E5E5E5] shrink-0"
+                  />
+                ) : (
+                  <div className="w-20 h-14 rounded-[6px] bg-stone-200 flex items-center justify-center text-stone-500 shrink-0">
+                    <ImageIcon size={20} />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#1B2A5E]">Image principale de l'article</p>
+                  <p className="text-[11px] text-stone-500">
+                    {editingNews.coverImage
+                      ? "Cette image apparaîtra sur la carte d'actualité et en haut de l'article."
+                      : "Téléversez une ou plusieurs photos ci-dessous : la première deviendra l'image de couverture."}
+                  </p>
+                </div>
               </div>
 
               {/* SECTION: MÉDIAS ET DOCUMENTS */}
               <MediaUploadSection
                 media={editingNews.media || []}
-                onChange={(updatedMedia) =>
-                  setEditingNews({ ...editingNews, media: updatedMedia })
-                }
-                onSetAsCover={(url) =>
-                  setEditingNews({ ...editingNews, coverImage: url })
+                onUploadingChange={setIsUploadingNewsMedia}
+                onChange={(updatedMedia, nextCoverUrl) =>
+                  setEditingNews((prev) => {
+                    if (!prev) return prev;
+                    return {
+                      ...prev,
+                      media: updatedMedia,
+                      ...(nextCoverUrl !== undefined ? { coverImage: nextCoverUrl } : {}),
+                    };
+                  })
                 }
               />
 
@@ -1221,9 +1640,14 @@ export const AdminPage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#1B2A5E] hover:bg-[#131F45] text-white rounded-[4px] text-xs font-bold"
+                  disabled={isSavingNews || isUploadingNewsMedia}
+                  className="px-5 py-2 bg-[#1B2A5E] hover:bg-[#131F45] text-white rounded-[4px] text-xs font-bold disabled:opacity-50"
                 >
-                  Enregistrer l'article
+                  {isUploadingNewsMedia
+                    ? 'Envoi des fichiers...'
+                    : isSavingNews
+                    ? 'Enregistrement...'
+                    : "Enregistrer l'article"}
                 </button>
               </div>
             </form>
@@ -1239,9 +1663,7 @@ export const AdminPage: React.FC = () => {
           <div className="bg-white rounded-[6px] max-w-lg w-full p-6 sm:p-8 max-h-[90vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] mb-5">
               <h3 className="text-lg font-bold text-[#1B2A5E]">
-                {partners.some((p) => p.id === editingPartner.id)
-                  ? 'Modifier le partenaire'
-                  : 'Ajouter un partenaire'}
+                {isPartnerNew ? 'Ajouter un partenaire' : 'Modifier le partenaire'}
               </h3>
               <button
                 type="button"
@@ -1252,6 +1674,13 @@ export const AdminPage: React.FC = () => {
               </button>
             </div>
 
+            {partnerFormError && (
+              <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-[6px] text-xs text-rose-800 flex items-center gap-2">
+                <AlertCircle size={16} className="text-rose-600 shrink-0" />
+                <span>{partnerFormError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleSavePartner} className="space-y-4 text-xs sm:text-sm">
               <div>
                 <label className="block font-semibold text-[#1A1A1A] mb-1">
@@ -1261,7 +1690,9 @@ export const AdminPage: React.FC = () => {
                   type="text"
                   required
                   value={editingPartner.name}
-                  onChange={(e) => setEditingPartner({ ...editingPartner, name: e.target.value })}
+                  onChange={(e) =>
+                    setEditingPartner((prev) => (prev ? { ...prev, name: e.target.value } : prev))
+                  }
                   placeholder="Ex. Mairie d'Abomey-Calavi"
                   className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                 />
@@ -1275,7 +1706,11 @@ export const AdminPage: React.FC = () => {
                   <input
                     type="text"
                     value={editingPartner.acronym || ''}
-                    onChange={(e) => setEditingPartner({ ...editingPartner, acronym: e.target.value })}
+                    onChange={(e) =>
+                      setEditingPartner((prev) =>
+                        prev ? { ...prev, acronym: e.target.value } : prev
+                      )
+                    }
                     placeholder="Ex. CPS, IBE"
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   />
@@ -1285,7 +1720,11 @@ export const AdminPage: React.FC = () => {
                   <select
                     value={editingPartner.category}
                     onChange={(e) =>
-                      setEditingPartner({ ...editingPartner, category: e.target.value as any })
+                      setEditingPartner((prev) =>
+                        prev
+                          ? { ...prev, category: e.target.value as PartnerItem['category'] }
+                          : prev
+                      )
                     }
                     className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                   >
@@ -1307,7 +1746,9 @@ export const AdminPage: React.FC = () => {
                   required
                   value={editingPartner.websiteUrl}
                   onChange={(e) =>
-                    setEditingPartner({ ...editingPartner, websiteUrl: e.target.value })
+                    setEditingPartner((prev) =>
+                      prev ? { ...prev, websiteUrl: e.target.value } : prev
+                    )
                   }
                   placeholder="https://partenaire.org"
                   className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden font-mono"
@@ -1320,7 +1761,9 @@ export const AdminPage: React.FC = () => {
                   type="text"
                   value={editingPartner.location}
                   onChange={(e) =>
-                    setEditingPartner({ ...editingPartner, location: e.target.value })
+                    setEditingPartner((prev) =>
+                      prev ? { ...prev, location: e.target.value } : prev
+                    )
                   }
                   placeholder="Bénin, Zou, etc."
                   className="w-full bg-white border border-[#E5E5E5] rounded-[4px] px-3 py-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
@@ -1335,7 +1778,9 @@ export const AdminPage: React.FC = () => {
                   rows={2}
                   value={editingPartner.description}
                   onChange={(e) =>
-                    setEditingPartner({ ...editingPartner, description: e.target.value })
+                    setEditingPartner((prev) =>
+                      prev ? { ...prev, description: e.target.value } : prev
+                    )
                   }
                   className="w-full bg-white border border-[#E5E5E5] rounded-[4px] p-2 text-sm text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                 />
@@ -1351,9 +1796,10 @@ export const AdminPage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#1B2A5E] hover:bg-[#131F45] text-white rounded-[4px] text-xs font-bold"
+                  disabled={isSavingPartner}
+                  className="px-5 py-2 bg-[#1B2A5E] hover:bg-[#131F45] text-white rounded-[4px] text-xs font-bold disabled:opacity-50"
                 >
-                  Enregistrer le partenaire
+                  {isSavingPartner ? 'Enregistrement...' : 'Enregistrer le partenaire'}
                 </button>
               </div>
             </form>

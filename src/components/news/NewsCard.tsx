@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { NewsItem } from '../../data/news';
 import { StatusBadge } from '../common/StatusBadge';
+import { resolveAssetUrl } from '../../assets/images';
 
 interface NewsCardProps {
   news: NewsItem;
@@ -9,6 +10,8 @@ interface NewsCardProps {
 }
 
 export const NewsCard: React.FC<NewsCardProps> = ({ news, className = '' }) => {
+  const coverSrc = resolveAssetUrl(news.coverImage);
+
   return (
     <article
       className={`group relative bg-white border border-[#E5E5E5] rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:border-[#1B2A5E]/40 hover:shadow-md ${className}`}
@@ -21,7 +24,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({ news, className = '' }) => {
         {/* Cover Image with rounded top corners */}
         <div className="relative aspect-16/9 w-full bg-[#F2E3C6]/30 overflow-hidden rounded-t-xl border-b border-[#E5E5E5]">
           <img
-            src={news.coverImage}
+            src={coverSrc}
             alt={news.title}
             loading="lazy"
             referrerPolicy="no-referrer"

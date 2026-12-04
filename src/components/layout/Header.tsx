@@ -55,19 +55,8 @@ export const Header: React.FC = () => {
             })}
           </nav>
 
-          {/* Primary Action Button & Admin */}
-          <div className="hidden sm:flex items-center gap-3">
-            <Link
-              to="/admin"
-              className="p-2 text-stone-500 hover:text-[#1B2A5E] hover:bg-[#F7F7F5] rounded-[4px] transition-colors"
-              title="Console d'administration"
-              aria-label="Console d'administration"
-            >
-              <span className="sr-only">Administration</span>
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-              </svg>
-            </Link>
+          {/* Primary Action Button */}
+          <div className="hidden sm:flex items-center">
             <Link
               to="/soutenir#faire-un-don"
               className="inline-flex items-center justify-center px-4 py-2.5 text-sm font-semibold text-white bg-[#1B2A5E] hover:bg-[#131F45] rounded-[4px] transition-colors shadow-xs whitespace-nowrap"

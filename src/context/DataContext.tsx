@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { Project, projectsData } from '../data/projects';
 import { NewsItem, newsData } from '../data/news';
 import { PartnerItem, partnersList } from '../data/partners';
+import { useAuth } from './AuthContext';
 
 export interface DbStatus {
   connected: boolean;
@@ -46,7 +47,20 @@ const STORAGE_KEYS = {
   PARTNERS: 'progen_partners_v2',
 };
 
+function safeSetCache(key: string, value: unknown) {
+  try {
+    const serialized = JSON.stringify(value);
+    if (serialized.length < 2_000_000) {
+      localStorage.setItem(key, serialized);
+    }
+  } catch {
+    // Ignore cache quota errors cleanly
+  }
+}
+
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { token, logout } = useAuth();
+
   const [projects, setProjects] = useState<Project[]>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.PROJECTS);
@@ -80,7 +94,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [dbStatus, setDbStatus] = useState<DbStatus>({ connected: false });
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
-  // Check Neon DB Connection Health
   const checkHealth = useCallback(async () => {
     try {
       const res = await fetch('/api/health');
@@ -100,7 +113,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  // Fetch all from Neon DB
   const refreshFromDatabase = useCallback(async () => {
     setIsSyncing(true);
     try {
@@ -116,7 +128,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const dbProjects = await projRes.json();
         if (Array.isArray(dbProjects) && dbProjects.length > 0) {
           setProjects(dbProjects);
-          localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(dbProjects));
+          safeSetCache(STORAGE_KEYS.PROJECTS, dbProjects);
         }
       }
 
@@ -124,7 +136,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const dbNews = await newsRes.json();
         if (Array.isArray(dbNews) && dbNews.length > 0) {
           setNews(dbNews);
-          localStorage.setItem(STORAGE_KEYS.NEWS, JSON.stringify(dbNews));
+          safeSetCache(STORAGE_KEYS.NEWS, dbNews);
         }
       }
 
@@ -132,7 +144,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const dbPartners = await partRes.json();
         if (Array.isArray(dbPartners) && dbPartners.length > 0) {
           setPartners(dbPartners);
-          localStorage.setItem(STORAGE_KEYS.PARTNERS, JSON.stringify(dbPartners));
+          safeSetCache(STORAGE_KEYS.PARTNERS, dbPartners);
         }
       }
     } catch (err) {
@@ -142,178 +154,146 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [checkHealth]);
 
-  // Initial load
   useEffect(() => {
     refreshFromDatabase();
   }, [refreshFromDatabase]);
 
-  // Save to localStorage when state changes as fallback
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
-    } catch (e) {
-      console.warn('Failed to save projects to localStorage', e);
-    }
+    safeSetCache(STORAGE_KEYS.PROJECTS, projects);
   }, [projects]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.NEWS, JSON.stringify(news));
-    } catch (e) {
-      console.warn('Failed to save news to localStorage', e);
-    }
+    safeSetCache(STORAGE_KEYS.NEWS, news);
   }, [news]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PARTNERS, JSON.stringify(partners));
-    } catch (e) {
-      console.warn('Failed to save partners to localStorage', e);
-    }
+    safeSetCache(STORAGE_KEYS.PARTNERS, partners);
   }, [partners]);
 
+  const authFetch = async (url: string, options: RequestInit = {}) => {
+    if (!token) {
+      throw new Error('Session administrateur requise. Veuillez vous connecter.');
+    }
+    const headers: Record<string, string> = {
+      ...(options.headers as Record<string, string> | undefined),
+      Authorization: `Bearer ${token}`,
+    };
+    const res = await fetch(url, { ...options, headers });
+    if (res.status === 401) {
+      logout();
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.error || 'Votre session a expiré. Veuillez vous reconnecter.');
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.error || `Erreur serveur (HTTP ${res.status})`);
+    }
+    return res.json();
+  };
+
   // ----------------------------------------------------
-  // Project Actions (Sync with Neon)
+  // Project Actions (Authenticated Sync with Neon)
   // ----------------------------------------------------
   const addProject = async (project: Project) => {
-    setProjects((prev) => [project, ...prev]);
-    try {
-      await fetch('/api/projects', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(project),
-      });
-      refreshFromDatabase();
-    } catch (err) {
-      console.error('Failed to sync new project to Neon DB', err);
-    }
+    const saved = await authFetch('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(project),
+    });
+    setProjects((prev) => [saved, ...prev.filter((p) => p.slug !== saved.slug)]);
+    await refreshFromDatabase();
   };
 
   const updateProject = async (slug: string, updated: Partial<Project>) => {
-    setProjects((prev) =>
-      prev.map((p) => (p.slug === slug ? { ...p, ...updated } : p))
-    );
-    try {
-      await fetch(`/api/projects/${slug}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updated),
-      });
-      refreshFromDatabase();
-    } catch (err) {
-      console.error('Failed to sync updated project to Neon DB', err);
-    }
+    const saved = await authFetch(`/api/projects/${encodeURIComponent(slug)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated),
+    });
+    setProjects((prev) => prev.map((p) => (p.slug === slug ? saved : p)));
+    await refreshFromDatabase();
   };
 
   const deleteProject = async (slug: string) => {
+    await authFetch(`/api/projects/${encodeURIComponent(slug)}`, {
+      method: 'DELETE',
+    });
     setProjects((prev) => prev.filter((p) => p.slug !== slug));
-    try {
-      await fetch(`/api/projects/${slug}`, { method: 'DELETE' });
-      refreshFromDatabase();
-    } catch (err) {
-      console.error('Failed to delete project on Neon DB', err);
-    }
+    await refreshFromDatabase();
   };
 
   // ----------------------------------------------------
-  // News Actions (Sync with Neon)
+  // News Actions (Authenticated Sync with Neon)
   // ----------------------------------------------------
   const addNews = async (newsItem: NewsItem) => {
-    setNews((prev) => [newsItem, ...prev]);
-    try {
-      await fetch('/api/news', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newsItem),
-      });
-      refreshFromDatabase();
-    } catch (err) {
-      console.error('Failed to sync new article to Neon DB', err);
-    }
+    const saved = await authFetch('/api/news', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newsItem),
+    });
+    setNews((prev) => [saved, ...prev.filter((n) => n.slug !== saved.slug)]);
+    await refreshFromDatabase();
   };
 
   const updateNews = async (slug: string, updated: Partial<NewsItem>) => {
-    setNews((prev) =>
-      prev.map((n) => (n.slug === slug ? { ...n, ...updated } : n))
-    );
-    try {
-      await fetch(`/api/news/${slug}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updated),
-      });
-      refreshFromDatabase();
-    } catch (err) {
-      console.error('Failed to sync updated article to Neon DB', err);
-    }
+    const saved = await authFetch(`/api/news/${encodeURIComponent(slug)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated),
+    });
+    setNews((prev) => prev.map((n) => (n.slug === slug ? saved : n)));
+    await refreshFromDatabase();
   };
 
   const deleteNews = async (slug: string) => {
+    await authFetch(`/api/news/${encodeURIComponent(slug)}`, {
+      method: 'DELETE',
+    });
     setNews((prev) => prev.filter((n) => n.slug !== slug));
-    try {
-      await fetch(`/api/news/${slug}`, { method: 'DELETE' });
-      refreshFromDatabase();
-    } catch (err) {
-      console.error('Failed to delete article on Neon DB', err);
-    }
+    await refreshFromDatabase();
   };
 
   // ----------------------------------------------------
-  // Partner Actions (Sync with Neon)
+  // Partner Actions (Authenticated Sync with Neon)
   // ----------------------------------------------------
   const addPartner = async (partner: PartnerItem) => {
-    setPartners((prev) => [...prev, partner]);
-    try {
-      await fetch('/api/partners', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(partner),
-      });
-      refreshFromDatabase();
-    } catch (err) {
-      console.error('Failed to sync partner to Neon DB', err);
-    }
+    const saved = await authFetch('/api/partners', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(partner),
+    });
+    setPartners((prev) => [...prev, saved]);
+    await refreshFromDatabase();
   };
 
   const updatePartner = async (id: string, updated: Partial<PartnerItem>) => {
-    setPartners((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, ...updated } : item))
-    );
-    try {
-      await fetch(`/api/partners/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updated),
-      });
-      refreshFromDatabase();
-    } catch (err) {
-      console.error('Failed to sync updated partner to Neon DB', err);
-    }
+    const saved = await authFetch(`/api/partners/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated),
+    });
+    setPartners((prev) => prev.map((item) => (item.id === id ? saved : item)));
+    await refreshFromDatabase();
   };
 
   const deletePartner = async (id: string) => {
+    await authFetch(`/api/partners/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
     setPartners((prev) => prev.filter((item) => item.id !== id));
-    try {
-      await fetch(`/api/partners/${id}`, { method: 'DELETE' });
-      refreshFromDatabase();
-    } catch (err) {
-      console.error('Failed to delete partner on Neon DB', err);
-    }
+    await refreshFromDatabase();
   };
 
-  // Reset helper
   const resetToDefaults = () => {
-    if (
-      window.confirm(
-        'Voulez-vous réinitialiser les données locales par défaut de ProGen Bénin ?'
-      )
-    ) {
-      setProjects(projectsData);
-      setNews(newsData);
-      setPartners(partnersList);
+    setProjects(projectsData);
+    setNews(newsData);
+    setPartners(partnersList);
+    try {
       localStorage.removeItem(STORAGE_KEYS.PROJECTS);
       localStorage.removeItem(STORAGE_KEYS.NEWS);
       localStorage.removeItem(STORAGE_KEYS.PARTNERS);
+    } catch {
+      // ignore
     }
   };
 

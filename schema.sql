@@ -335,6 +335,33 @@ CREATE TABLE IF NOT EXISTS admin_users (
 );
 
 COMMENT ON TABLE admin_users IS 'Utilisateurs habilités à accéder à la console de gestion administrative';
+-- Pour ajouter un administrateur directement depuis Neon SQL Editor (avec pgcrypto) :
+-- INSERT INTO admin_users (email, password_hash, name, role)
+-- VALUES ('email@progenbenin.org', crypt('MotDePasseSolide', gen_salt('bf')), 'Nom Admin', 'admin');
+
+-- ----------------------------------------------------------------------------
+-- 4.11. TABLE: uploaded_files (Stockage binaire des images, vidéos et PDF)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS uploaded_files (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  filename TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size_bytes BIGINT NOT NULL,
+  data BYTEA NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+COMMENT ON TABLE uploaded_files IS 'Fichiers binaires téléversés (images, vidéos, PDF, documents) stockés dans Neon PostgreSQL';
+
+-- Colonnes additionnelles idempotentes pour l'affichage catalogue
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'education';
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS category_label TEXT DEFAULT 'Éducation';
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS display_date TEXT;
+ALTER TABLE news ADD COLUMN IF NOT EXISTS display_date TEXT;
+ALTER TABLE news ADD COLUMN IF NOT EXISTS reading_time TEXT DEFAULT '3 min';
+ALTER TABLE partners ADD COLUMN IF NOT EXISTS acronym TEXT;
+ALTER TABLE partners ADD COLUMN IF NOT EXISTS location TEXT DEFAULT 'Bénin';
+ALTER TABLE partners ADD COLUMN IF NOT EXISTS category_label TEXT;
 
 -- ----------------------------------------------------------------------------
 -- 5. INDEX POUR L'OPTIMISATION DES PERFORMANCES

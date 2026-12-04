@@ -10,6 +10,7 @@ import {
   AlertCircle,
   FileSpreadsheet,
   X,
+  Star,
 } from 'lucide-react';
 import {
   MediaItem,
@@ -23,21 +24,24 @@ import {
   ACCEPTED_MIME_TYPES,
   ACCEPTED_EXTENSIONS,
 } from '../../types/media';
-import { storeMediaInDB } from '../../services/mediaStorage';
+import { useAuth } from '../../context/AuthContext';
+import { resolveAssetUrl } from '../../assets/images';
 
 interface MediaUploadSectionProps {
   media: MediaItem[];
-  onChange: (updatedMedia: MediaItem[]) => void;
-  onSetAsCover?: (url: string) => void;
+  onChange: (updatedMedia: MediaItem[], nextCoverUrl?: string) => void;
+  onUploadingChange?: (isUploading: boolean) => void;
 }
 
 export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
   media,
   onChange,
-  onSetAsCover,
+  onUploadingChange,
 }) => {
+  const { token, logout } = useAuth();
   const [isDragging, setIsDragging] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [currentFileName, setCurrentFileName] = useState<string>('');
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -48,15 +52,13 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
   };
 
   const validateFile = (file: File): string | null => {
-    // Check file size (50MB)
     if (file.size > MAX_FILE_SIZE_BYTES) {
       return `Le fichier « ${file.name} » dépasse la taille maximale autorisée de 50 Mo (${formatFileSize(file.size)}).`;
     }
 
-    // Check extension and mime type
     const lowerName = file.name.toLowerCase();
     const hasValidExt = ACCEPTED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-    const hasValidMime = ACCEPTED_MIME_TYPES.includes(file.type);
+    const hasValidMime = file.type ? ACCEPTED_MIME_TYPES.includes(file.type) : false;
 
     if (!hasValidExt && !hasValidMime) {
       return `Le format du fichier « ${file.name} » n'est pas autorisé. Formats acceptés : JPG, PNG, WEBP, MP4, WEBM, PDF, DOC, DOCX, XLSX.`;
@@ -65,10 +67,68 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
     return null;
   };
 
+  const uploadSingleFileToServer = (
+    file: File,
+    fileIndex: number,
+    totalFiles: number
+  ): Promise<{
+    id: string;
+    name: string;
+    size: number;
+    formattedSize: string;
+    mimeType: string;
+    url: string;
+    uploadedAt: string;
+  }> => {
+    return new Promise((resolve, reject) => {
+      if (!token) {
+        reject(new Error('Session administrateur expirée. Veuillez vous reconnecter.'));
+        return;
+      }
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/upload', true);
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          const singlePct = event.loaded / event.total;
+          const overallPct = Math.round(((fileIndex + singlePct) / totalFiles) * 100);
+          setUploadProgress(Math.min(99, Math.max(5, overallPct)));
+        }
+      };
+
+      xhr.onload = () => {
+        if (xhr.status === 401) {
+          logout();
+          reject(new Error('Votre session a expiré. Veuillez vous reconnecter.'));
+          return;
+        }
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}');
+          if (xhr.status >= 200 && xhr.status < 300 && parsed.url) {
+            resolve(parsed);
+          } else {
+            reject(new Error(parsed.error || `Échec de l'envoi de « ${file.name} » (${xhr.status}).`));
+          }
+        } catch {
+          reject(new Error(`Réponse invalide du serveur pour « ${file.name} ».`));
+        }
+      };
+
+      xhr.onerror = () => {
+        reject(new Error(`Erreur réseau lors de l'envoi de « ${file.name} ».`));
+      };
+
+      xhr.send(file);
+    });
+  };
+
   const handleFiles = async (filesList: FileList | File[]) => {
     clearMessages();
     const incomingFiles = Array.from(filesList);
-
     if (incomingFiles.length === 0) return;
 
     if (media.length + incomingFiles.length > MAX_FILES_COUNT) {
@@ -78,7 +138,6 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
       return;
     }
 
-    // Validate all files
     const errors: string[] = [];
     const validFiles: File[] = [];
 
@@ -92,87 +151,77 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
     }
 
     if (errors.length > 0) {
-      setErrorMessage(errors[0]); // show first error
+      setErrorMessage(errors[0]);
       if (validFiles.length === 0) return;
     }
 
-    // Progress simulation
-    setUploadProgress(15);
-    const progressInterval = setInterval(() => {
-      setUploadProgress((prev) => {
-        if (prev === null) return 30;
-        if (prev >= 90) return prev;
-        return prev + 25;
-      });
-    }, 120);
+    onUploadingChange?.(true);
+    setUploadProgress(5);
+
+    const hasExistingCoverImage = media.some(
+      (m) => m.type === 'image' && m.mediaCategory === 'principale'
+    );
 
     const newlyAdded: MediaItem[] = [];
+    let assignedNewCoverUrl: string | undefined = undefined;
+    let firstUploadError: string | null = null;
 
     for (let i = 0; i < validFiles.length; i++) {
       const file = validFiles[i];
-      const id = `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const mediaType = detectMediaType(file.type, file.name);
-      const isFirstImg = media.length === 0 && newlyAdded.length === 0 && mediaType === 'image';
-      const category = defaultCategoryForType(mediaType, isFirstImg);
+      setCurrentFileName(file.name);
 
-      // Read file as Data URL
-      const dataUrl = await readFileAsDataURL(file);
-
-      // Store in IndexedDB for long term browser persistence
       try {
-        await storeMediaInDB(id, dataUrl);
-      } catch (e) {
-        console.warn('Could not store in IndexedDB', e);
-      }
+        const uploaded = await uploadSingleFileToServer(file, i, validFiles.length);
+        const mediaType = detectMediaType(uploaded.mimeType || file.type, file.name);
+        const shouldBeMainCover =
+          mediaType === 'image' && !hasExistingCoverImage && !assignedNewCoverUrl;
+        const category = defaultCategoryForType(mediaType, shouldBeMainCover);
 
-      const item: MediaItem = {
-        id,
-        name: file.name,
-        size: file.size,
-        formattedSize: formatFileSize(file.size),
-        type: mediaType,
-        mimeType: file.type || 'application/octet-stream',
-        mediaCategory: category,
-        caption: '',
-        url: dataUrl,
-        uploadedAt: new Date().toISOString(),
-      };
+        if (shouldBeMainCover) {
+          assignedNewCoverUrl = uploaded.url;
+        }
 
-      newlyAdded.push(item);
-
-      // If user provided onSetAsCover and this is set as main image
-      if (isFirstImg && onSetAsCover) {
-        onSetAsCover(dataUrl);
+        newlyAdded.push({
+          id: uploaded.id,
+          name: file.name,
+          size: uploaded.size || file.size,
+          formattedSize: uploaded.formattedSize || formatFileSize(file.size),
+          type: mediaType,
+          mimeType: uploaded.mimeType || file.type || 'application/octet-stream',
+          mediaCategory: category,
+          caption: '',
+          url: uploaded.url,
+          uploadedAt: uploaded.uploadedAt || new Date().toISOString(),
+        });
+      } catch (err: any) {
+        if (!firstUploadError) {
+          firstUploadError = err.message || `Erreur lors de l'envoi de « ${file.name} ».`;
+        }
       }
     }
 
-    clearInterval(progressInterval);
-    setUploadProgress(100);
+    setUploadProgress(null);
+    setCurrentFileName('');
+    onUploadingChange?.(false);
 
-    setTimeout(() => {
-      setUploadProgress(null);
-      onChange([...media, ...newlyAdded]);
-      setSuccessMessage(
-        validFiles.length === 1
-          ? `Le fichier « ${validFiles[0].name} » a été ajouté avec succès.`
-          : `${validFiles.length} fichiers ajoutés avec succès.`
-      );
-      setTimeout(() => setSuccessMessage(null), 4000);
-    }, 300);
-
-    // Reset input
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-  };
 
-  const readFileAsDataURL = (file: File): Promise<string> => {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => resolve(URL.createObjectURL(file));
-      reader.readAsDataURL(file);
-    });
+    if (firstUploadError) {
+      setErrorMessage(firstUploadError);
+    }
+
+    if (newlyAdded.length > 0) {
+      const updatedList = [...media, ...newlyAdded];
+      onChange(updatedList, assignedNewCoverUrl);
+      setSuccessMessage(
+        newlyAdded.length === 1
+          ? `Le fichier « ${newlyAdded[0].name} » a été téléversé dans Neon DB.`
+          : `${newlyAdded.length} fichiers téléversés avec succès dans Neon DB.`
+      );
+      setTimeout(() => setSuccessMessage(null), 4000);
+    }
   };
 
   // Drag and drop handlers
@@ -197,33 +246,63 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
     }
   };
 
-  // Item modifications
+  // Update item caption or category (keeps only one 'principale' image & syncs cover atomically)
   const handleUpdateItem = (id: string, updates: Partial<MediaItem>) => {
+    let nextCoverUrl: string | undefined = undefined;
+    const isPromotingToCover = updates.mediaCategory === 'principale';
+
     const updated = media.map((item) => {
       if (item.id === id) {
         const newItem = { ...item, ...updates };
-        if (updates.mediaCategory === 'principale' && onSetAsCover && newItem.url) {
-          onSetAsCover(newItem.url);
+        if (isPromotingToCover && newItem.url) {
+          nextCoverUrl = newItem.url;
         }
         return newItem;
       }
+      if (isPromotingToCover && item.mediaCategory === 'principale') {
+        return { ...item, mediaCategory: 'galerie' as MediaCategory };
+      }
       return item;
     });
-    onChange(updated);
+
+    onChange(updated, nextCoverUrl);
+  };
+
+  const handleSetAsCover = (item: MediaItem) => {
+    if (item.type !== 'image' || !item.url) return;
+    handleUpdateItem(item.id, { mediaCategory: 'principale' });
   };
 
   const handleDeleteItem = (id: string, name: string) => {
-    onChange(media.filter((item) => item.id !== id));
+    const target = media.find((m) => m.id === id);
+    const remaining = media.filter((item) => item.id !== id);
+
+    let nextCoverUrl: string | undefined = undefined;
+    if (target?.mediaCategory === 'principale') {
+      const nextImgIdx = remaining.findIndex((m) => m.type === 'image' && m.url);
+      if (nextImgIdx >= 0) {
+        remaining[nextImgIdx] = {
+          ...remaining[nextImgIdx],
+          mediaCategory: 'principale',
+        };
+        nextCoverUrl = remaining[nextImgIdx].url;
+      } else {
+        nextCoverUrl = '';
+      }
+    }
+
+    onChange(remaining, nextCoverUrl);
     setSuccessMessage(`Fichier « ${name} » retiré.`);
     setTimeout(() => setSuccessMessage(null), 3000);
   };
 
   const renderIconForType = (item: MediaItem) => {
     if (item.type === 'image') {
-      if (item.url && (item.url.startsWith('data:') || item.url.startsWith('http') || item.url.startsWith('/'))) {
+      const resolvedUrl = resolveAssetUrl(item.url, false);
+      if (resolvedUrl) {
         return (
           <img
-            src={item.url}
+            src={resolvedUrl}
             alt={item.name}
             className="w-12 h-12 rounded-[6px] object-cover border border-[#E5E5E5] shrink-0"
           />
@@ -241,13 +320,12 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
         <div className="w-12 h-12 rounded-[6px] bg-[#1B2A5E]/10 border border-[#1B2A5E]/20 flex items-center justify-center text-[#1B2A5E] shrink-0 relative">
           <Film size={22} />
           <span className="absolute bottom-1 right-1 text-[9px] font-bold bg-[#1B2A5E] text-white px-1 rounded-xs">
-            MP4
+            VID
           </span>
         </div>
       );
     }
 
-    // Document
     const lowerName = item.name.toLowerCase();
     if (lowerName.endsWith('.pdf')) {
       return (
@@ -290,12 +368,11 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
 
   return (
     <div className="pt-4 border-t border-[#E5E5E5] space-y-4">
-      {/* Title */}
       <div className="flex items-center justify-between">
         <div>
-          <h4 className="text-sm font-bold text-[#1B2A5E]">Médias et documents</h4>
+          <h4 className="text-sm font-bold text-[#1B2A5E]">Médias et documents (multi-fichiers)</h4>
           <p className="text-xs text-[#4A4A4A]">
-            Joignez des photos, vidéos ou rapports téléchargeables ({media.length}/{MAX_FILES_COUNT}).
+            Ajoutez plusieurs photos, des vidéos ou des PDF (ex : cahier des charges, rapports) — {media.length}/{MAX_FILES_COUNT}.
           </p>
         </div>
         <span className="text-xs font-mono text-stone-500 bg-stone-100 px-2 py-0.5 rounded-[4px]">
@@ -313,6 +390,7 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
             fileInputRef.current?.click();
           }
         }}
@@ -328,16 +406,14 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
           </div>
           <div>
             <p className="text-sm font-semibold text-[#1B2A5E]">
-              Glissez vos fichiers ici ou cliquez pour parcourir
+              Glissez vos images ou PDF ici, ou cliquez pour parcourir
             </p>
             <p className="text-xs text-stone-500 mt-1">
-              Formats acceptés : JPG, PNG, WEBP, MP4, WEBM, PDF, DOCX, XLSX — 50 Mo maximum par
-              fichier.
+              Sélection multiple autorisée : JPG, PNG, WEBP, PDF (cahier des charges, rapport), MP4, WEBM, DOCX, XLSX.
             </p>
           </div>
         </div>
 
-        {/* Hidden native input */}
         <input
           ref={fileInputRef}
           type="file"
@@ -355,10 +431,11 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-[#1B2A5E] bg-white border border-[#1B2A5E] hover:bg-[#1B2A5E] hover:text-white rounded-[6px] transition-colors"
+          disabled={uploadProgress !== null}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-[#1B2A5E] bg-white border border-[#1B2A5E] hover:bg-[#1B2A5E] hover:text-white rounded-[6px] transition-colors disabled:opacity-50"
         >
           <Plus size={16} />
-          <span>Ajouter un fichier</span>
+          <span>Ajouter des images / PDF</span>
         </button>
 
         <span className="text-xs text-stone-400">
@@ -366,23 +443,24 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
         </span>
       </div>
 
-      {/* Progress Bar */}
+      {/* Real Upload Progress Bar */}
       {uploadProgress !== null && (
         <div className="space-y-1">
           <div className="flex items-center justify-between text-xs text-[#1B2A5E] font-medium">
-            <span>Traitement des fichiers en cours...</span>
+            <span className="truncate pr-2">
+              Téléversement en cours{currentFileName ? ` : ${currentFileName}` : '...'}
+            </span>
             <span>{uploadProgress}%</span>
           </div>
-          <div className="w-full bg-[#E5E5E5] h-1.5 rounded-full overflow-hidden">
+          <div className="w-full bg-[#E5E5E5] h-2 rounded-full overflow-hidden">
             <div
-              className="bg-[#1B2A5E] h-full transition-all duration-300"
+              className="bg-[#1B2A5E] h-full transition-all duration-200"
               style={{ width: `${uploadProgress}%` }}
             />
           </div>
         </div>
       )}
 
-      {/* Success banner */}
       {successMessage && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-[6px] text-xs text-emerald-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -399,7 +477,6 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
         </div>
       )}
 
-      {/* Error banner */}
       {errorMessage && (
         <div className="p-3 bg-rose-50 border border-rose-200 rounded-[6px] text-xs text-rose-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -422,22 +499,34 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
           <h5 className="text-xs font-bold text-[#1B2A5E] uppercase tracking-wider">
             Fichiers associés ({media.length})
           </h5>
-          <div className="space-y-2.5 max-h-[320px] overflow-y-auto pr-1">
+          <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
             {media.map((item) => (
               <div
                 key={item.id}
-                className="p-3 bg-white border border-[#E5E5E5] rounded-[8px] hover:border-[#1B2A5E]/40 transition-colors shadow-2xs space-y-2.5"
+                className={`p-3 bg-white border rounded-[8px] transition-colors shadow-2xs space-y-2.5 ${
+                  item.mediaCategory === 'principale'
+                    ? 'border-[#1B2A5E] ring-1 ring-[#1B2A5E]/20'
+                    : 'border-[#E5E5E5] hover:border-[#1B2A5E]/40'
+                }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
                     {renderIconForType(item)}
                     <div className="min-w-0">
-                      <p
-                        className="text-xs sm:text-sm font-bold text-[#1B2A5E] truncate"
-                        title={item.name}
-                      >
-                        {item.name}
-                      </p>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p
+                          className="text-xs sm:text-sm font-bold text-[#1B2A5E] truncate max-w-[260px]"
+                          title={item.name}
+                        >
+                          {item.name}
+                        </p>
+                        {item.mediaCategory === 'principale' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-[#F2E3C6] text-[#1B2A5E] rounded-[4px]">
+                            <Star size={10} className="fill-[#1B2A5E]" />
+                            Couverture principale
+                          </span>
+                        )}
+                      </div>
                       <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-0.5">
                         <span className="font-semibold text-stone-600">
                           {getTypeText(item.type)}
@@ -456,26 +545,40 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
                     </div>
                   </div>
 
-                  {/* Delete button */}
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteItem(item.id, item.name)}
-                    className="p-1.5 text-stone-400 hover:text-rose-600 rounded-[4px] hover:bg-rose-50 transition-colors"
-                    title="Supprimer ce fichier"
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {item.type === 'image' && item.mediaCategory !== 'principale' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSetAsCover(item)}
+                        className="px-2 py-1 text-[11px] font-semibold text-[#1B2A5E] bg-[#F2E3C6]/70 hover:bg-[#F2E3C6] rounded-[4px] transition-colors"
+                        title="Utiliser cette photo comme image principale sur la carte et l'en-tête"
+                      >
+                        Définir couverture
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteItem(item.id, item.name)}
+                      className="p-1.5 text-stone-400 hover:text-rose-600 rounded-[4px] hover:bg-rose-50 transition-colors"
+                      title="Supprimer ce fichier"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
                 </div>
 
-                {/* Controls per file: Caption + Category */}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-[#F0F0F0]">
                   <div className="sm:col-span-7">
                     <label className="block text-[11px] font-semibold text-stone-600 mb-0.5">
-                      Légende (optionnelle)
+                      Titre / Légende (optionnel)
                     </label>
                     <input
                       type="text"
-                      placeholder="Ex : Remise des kits aux collégiennes"
+                      placeholder={
+                        item.type === 'document'
+                          ? 'Ex : Cahier des charges du projet'
+                          : 'Ex : Remise des kits aux collégiennes'
+                      }
                       value={item.caption || ''}
                       onChange={(e) => handleUpdateItem(item.id, { caption: e.target.value })}
                       className="w-full bg-[#F7F7F5] border border-[#E5E5E5] rounded-[4px] px-2.5 py-1 text-xs text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
@@ -484,7 +587,7 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
 
                   <div className="sm:col-span-5">
                     <label className="block text-[11px] font-semibold text-stone-600 mb-0.5">
-                      Type de média
+                      Rôle du fichier
                     </label>
                     <select
                       value={item.mediaCategory}
@@ -495,10 +598,14 @@ export const MediaUploadSection: React.FC<MediaUploadSectionProps> = ({
                       }
                       className="w-full bg-[#F7F7F5] border border-[#E5E5E5] rounded-[4px] px-2 py-1 text-xs text-[#1A1A1A] focus:border-[#1B2A5E] focus:outline-hidden"
                     >
-                      <option value="principale">Image principale</option>
-                      <option value="galerie">Image de galerie</option>
-                      <option value="video">Vidéo</option>
-                      <option value="document">Document</option>
+                      {item.type === 'image' && (
+                        <option value="principale">Image principale (couverture)</option>
+                      )}
+                      {item.type === 'image' && (
+                        <option value="galerie">Image de galerie</option>
+                      )}
+                      {item.type === 'video' && <option value="video">Vidéo</option>}
+                      <option value="document">Document (Cahier des charges / PDF)</option>
                       <option value="autre">Autre</option>
                     </select>
                   </div>

@@ -2,7 +2,6 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Logo } from '../common/Logo';
 import { FacebookIcon, WhatsAppIcon, LinkedInIcon, InstagramIcon } from '../common/SocialIcons';
-import { ShieldCheck } from 'lucide-react';
 
 export const Footer: React.FC = () => {
   return (
@@ -173,15 +172,6 @@ export const Footer: React.FC = () => {
             <span>Autonomiser</span>
             <span aria-hidden="true">·</span>
             <span>Transformer</span>
-            <span aria-hidden="true">·</span>
-            <Link
-              to="/admin"
-              className="inline-flex items-center gap-1 text-[#F2E3C6] hover:underline font-medium"
-              title="Accès réservé aux administrateurs de l'ONG"
-            >
-              <ShieldCheck size={14} />
-              <span>Console Admin</span>
-            </Link>
           </div>
         </div>
       </div>

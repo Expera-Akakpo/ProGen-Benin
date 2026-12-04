@@ -5,6 +5,7 @@ import { StatusBadge } from '../components/common/StatusBadge';
 import { NewsCard } from '../components/news/NewsCard';
 import { AttachedMediaSection } from '../components/common/AttachedMediaSection';
 import { useData } from '../context/DataContext';
+import { resolveAssetUrl } from '../assets/images';
 
 export const NewsDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -81,7 +82,7 @@ export const NewsDetailPage: React.FC = () => {
           {/* Cover image */}
           <div className="rounded-xl overflow-hidden border border-[#E5E5E5] mb-8 bg-[#F7F7F5] shadow-xs">
             <img
-              src={currentNews.coverImage}
+              src={resolveAssetUrl(currentNews.coverImage)}
               alt={currentNews.title}
               className="w-full aspect-16/9 object-cover rounded-xl"
             />

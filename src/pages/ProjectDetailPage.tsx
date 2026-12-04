@@ -5,6 +5,7 @@ import { StatusBadge } from '../components/common/StatusBadge';
 import { ProjectCard } from '../components/projects/ProjectCard';
 import { AttachedMediaSection } from '../components/common/AttachedMediaSection';
 import { useData } from '../context/DataContext';
+import { resolveAssetUrl } from '../assets/images';
 
 export const ProjectDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -62,7 +63,7 @@ export const ProjectDetailPage: React.FC = () => {
           {/* Cover image */}
           <div className="rounded-xl overflow-hidden border border-[#E5E5E5] mb-8 bg-[#F7F7F5] shadow-xs">
             <img
-              src={project.coverImage}
+              src={resolveAssetUrl(project.coverImage)}
               alt={project.title}
               className="w-full aspect-16/9 object-cover rounded-xl"
             />
