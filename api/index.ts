@@ -1,4 +1,4 @@
-import { app, ensureDatabaseSchema } from '../serverApp';
+import { app, ensureDatabaseSchema } from './_serverApp.js';
 
 export const config = {
   api: {

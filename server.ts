@@ -1,7 +1,7 @@
 import express, { Request, Response } from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
-import { app, ensureDatabaseSchema } from './serverApp';
+import { app, ensureDatabaseSchema } from './api/_serverApp.js';
 
 dotenv.config();
 
