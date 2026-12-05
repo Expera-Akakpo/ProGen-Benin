@@ -104,11 +104,45 @@ export const ProjectDetailPage: React.FC = () => {
 
           {/* Description détaillée */}
           <div className="space-y-4 text-base sm:text-lg text-[#1A1A1A] leading-relaxed mb-10">
-            <h2 className="text-xl font-bold text-[#1B2A5E] mb-2">Contexte & Présentation</h2>
+            <h2 className="text-xl font-bold text-[#1B2A5E] mb-2">Description détaillée</h2>
             {paragraphs.map((para, index) => (
               <p key={index}>{para}</p>
             ))}
           </div>
+
+          {project.objectives && project.objectives.filter((o) => o.trim().length > 0).length > 0 && (
+            <div className="mb-10 p-6 bg-[#F7F7F5] border border-[#E5E5E5] rounded-xl shadow-xs">
+              <ul className="space-y-2.5">
+                {project.objectives
+                  .filter((o) => o.trim().length > 0)
+                  .map((obj, i) => (
+                    <li key={i} className="flex items-start gap-3 text-sm sm:text-base text-[#1A1A1A]">
+                      <span className="text-[#1B2A5E] font-bold select-none leading-tight" aria-hidden="true">
+                        ✓
+                      </span>
+                      <span>{obj}</span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
+
+          {project.results && project.results.filter((r) => r.trim().length > 0).length > 0 && (
+            <div className="mb-10 p-6 bg-white border border-[#E5E5E5] rounded-xl shadow-xs">
+              <ul className="space-y-2.5">
+                {project.results
+                  .filter((r) => r.trim().length > 0)
+                  .map((res, i) => (
+                    <li key={i} className="flex items-start gap-3 text-sm sm:text-base text-[#1A1A1A]">
+                      <span className="text-[#2E7D5B] font-bold select-none leading-tight" aria-hidden="true">
+                        ●
+                      </span>
+                      <span>{res}</span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
 
           {/* Médias & Documents joints */}
           <AttachedMediaSection media={project.media} />
