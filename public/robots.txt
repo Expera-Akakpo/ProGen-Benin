@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /espace-admin
+Disallow: /api/
+
+Sitemap: https://progenbenin.org/sitemap.xml

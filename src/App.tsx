@@ -5,6 +5,7 @@ import { DataProvider } from './context/DataContext';
 import { Header } from './components/layout/Header';
 import { Footer } from './components/layout/Footer';
 import { ScrollToTop } from './components/common/ScrollToTop';
+import { SeoManager } from './components/common/SeoManager';
 import { FloatingDonateButton } from './components/common/FloatingDonateButton';
 import { HomePage } from './pages/HomePage';
 import { NewsPage } from './pages/NewsPage';
@@ -24,6 +25,7 @@ export default function App() {
       <DataProvider>
         <BrowserRouter>
           <ScrollToTop />
+          <SeoManager />
           <div className="flex flex-col min-h-screen bg-white text-[#1A1A1A] relative">
             <Header />
             <main className="flex-grow">

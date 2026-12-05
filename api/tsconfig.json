@@ -6,8 +6,7 @@
     "rootDir": "..",
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
-    "skipLibCheck": true,
-    "types": ["node"]
+    "skipLibCheck": true
   },
   "include": ["./**/*.ts", "../serverApp.ts"]
 }

@@ -24,6 +24,7 @@ const pool = new pg.Pool({
   ssl: isLocalDb ? false : { rejectUnauthorized: false },
   max: process.env.VERCEL ? 5 : 10,
   idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000,
 });
 
 // Signing secret derived from SESSION_SECRET or DATABASE_URL for stateless serverless consistency
@@ -33,8 +34,8 @@ const TOKEN_SECRET = signingSeed
   : crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 heures
 
-// Guard all /api routes with a clear diagnostic if DATABASE_URL is missing
-app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+// Guard all /api routes with a clear diagnostic if DATABASE_URL is missing and ensure schema is initialized
+app.use('/api', async (_req: Request, res: Response, next: NextFunction) => {
   if (!process.env.DATABASE_URL) {
     return res.status(503).json({
       status: 'error',
@@ -42,6 +43,11 @@ app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
       error:
         "La variable d'environnement DATABASE_URL n'est pas configurée sur le serveur.",
     });
+  }
+  try {
+    await ensureDatabaseSchema();
+  } catch {
+    // Non-fatal: individual routes report real DB status
   }
   next();
 });
@@ -373,10 +379,22 @@ function verifyMagicBytes(ext: string, buf: Buffer): boolean {
 // ----------------------------------------------------------------------------
 // STARTUP DATABASE MIGRATION (Idempotent)
 // ----------------------------------------------------------------------------
-export async function ensureDatabaseSchema() {
+let schemaReadyPromise: Promise<void> | null = null;
+
+export function ensureDatabaseSchema(): Promise<void> {
   if (!process.env.DATABASE_URL) {
-    return;
+    return Promise.resolve();
   }
+  if (!schemaReadyPromise) {
+    schemaReadyPromise = runSchemaMigration().catch((err) => {
+      schemaReadyPromise = null;
+      throw err;
+    });
+  }
+  return schemaReadyPromise;
+}
+
+async function runSchemaMigration() {
   try {
     await pool.query(`CREATE EXTENSION IF NOT EXISTS pgcrypto;`);
 
@@ -1559,4 +1577,90 @@ app.post('/api/newsletter', async (req: Request, res: Response) => {
   }
 });
 
+// 10. Dynamic XML Sitemap for SEO (Public)
+function escapeXml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+app.get('/sitemap.xml', async (req: Request, res: Response) => {
+  const host = req.get('host') || '';
+  const baseUrl =
+    process.env.APP_URL?.replace(/\/+$/, '') ||
+    (host.includes('progenbenin.org')
+      ? `https://${host}`
+      : host
+      ? `${req.protocol}://${host}`
+      : 'https://progenbenin.org');
+
+  const staticPaths: Array<{
+    path: string;
+    lastmod?: string;
+    changefreq: string;
+    priority: string;
+  }> = [
+    { path: '/', changefreq: 'weekly', priority: '1.0' },
+    { path: '/actualites', changefreq: 'weekly', priority: '0.9' },
+    { path: '/projets', changefreq: 'weekly', priority: '0.9' },
+    { path: '/a-propos', changefreq: 'monthly', priority: '0.8' },
+    { path: '/soutenir', changefreq: 'monthly', priority: '0.8' },
+    { path: '/partenaires', changefreq: 'monthly', priority: '0.7' },
+    { path: '/contacts', changefreq: 'monthly', priority: '0.7' },
+  ];
+
+  const dynamicEntries: Array<{ path: string; lastmod?: string; changefreq: string; priority: string }> = [];
+
+  if (process.env.DATABASE_URL) {
+    try {
+      const [projRes, newsRes] = await Promise.all([
+        pool.query('SELECT slug, updated_at, date FROM projects ORDER BY date DESC NULLS LAST;'),
+        pool.query('SELECT slug, updated_at, date FROM news ORDER BY date DESC NULLS LAST;'),
+      ]);
+
+      for (const p of projRes.rows) {
+        if (!p.slug) continue;
+        const d = p.updated_at || p.date;
+        dynamicEntries.push({
+          path: `/projets/${encodeURIComponent(p.slug)}`,
+          lastmod: d ? new Date(d).toISOString().slice(0, 10) : undefined,
+          changefreq: 'monthly',
+          priority: '0.8',
+        });
+      }
+
+      for (const n of newsRes.rows) {
+        if (!n.slug) continue;
+        const d = n.updated_at || n.date;
+        dynamicEntries.push({
+          path: `/actualites/${encodeURIComponent(n.slug)}`,
+          lastmod: d ? new Date(d).toISOString().slice(0, 10) : undefined,
+          changefreq: 'monthly',
+          priority: '0.7',
+        });
+      }
+    } catch {
+      // Fallback to static URLs if database is temporarily unreachable
+    }
+  }
+
+  const urlsXml = [...staticPaths, ...dynamicEntries]
+    .map((entry) => {
+      const loc = escapeXml(`${baseUrl}${entry.path}`);
+      const lastmodTag = 'lastmod' in entry && entry.lastmod ? `\n    <lastmod>${escapeXml(entry.lastmod)}</lastmod>` : '';
+      return `  <url>\n    <loc>${loc}</loc>${lastmodTag}\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`;
+    })
+    .join('\n');
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlsXml}\n</urlset>`;
+
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.status(200).send(xml);
+});
+
 export { app, pool };
+

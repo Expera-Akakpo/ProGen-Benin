@@ -4,16 +4,85 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ProGen Bénin - ONG Éducation & Leadership</title>
-    <meta name="description" content="Site officiel de l'ONG Prochaine Génération Bénin (ProGen Bénin) : éducation, leadership et autonomisation des filles, des jeunes et des communautés rurales." />
-    <meta property="og:title" content="ProGen Bénin - ONG Éducation & Leadership" />
-    <meta property="og:description" content="Site officiel de l'ONG Prochaine Génération Bénin (ProGen Bénin) : éducation, leadership et autonomisation des filles, des jeunes et des communautés rurales." />
+    <meta
+      name="description"
+      content="ONG ProGen Bénin : éducation, leadership et autonomisation des filles, des jeunes et des communautés rurales au Bénin. Découvrez et soutenez nos actions."
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#1B2A5E" />
+    <link rel="canonical" href="https://progenbenin.org/" />
+
+    <!-- OpenGraph -->
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:site_name" content="ProGen Bénin" />
+    <meta property="og:url" content="https://progenbenin.org/" />
+    <meta property="og:title" content="ProGen Bénin - ONG Éducation & Leadership" />
+    <meta
+      property="og:description"
+      content="ONG ProGen Bénin : éducation, leadership et autonomisation des filles, des jeunes et des communautés rurales au Bénin. Découvrez et soutenez nos actions."
+    />
+    <meta property="og:image" content="https://progenbenin.org/og-cover.jpg" />
+    <meta
+      property="og:image:alt"
+      content="ProGen Bénin – Éducation, leadership féminin et développement communautaire au Bénin"
+    />
+
+    <!-- Twitter / X -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ProGen Bénin - ONG Éducation & Leadership" />
+    <meta
+      name="twitter:description"
+      content="ONG ProGen Bénin : éducation, leadership et autonomisation des filles, des jeunes et des communautés rurales au Bénin. Découvrez et soutenez nos actions."
+    />
+    <meta name="twitter:image" content="https://progenbenin.org/og-cover.jpg" />
+
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+
+    <!-- Schema.org Structured Data (NGO & WebSite) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "NGO",
+            "@id": "https://progenbenin.org/#organization",
+            "name": "Prochaine Génération Bénin (ProGen Bénin)",
+            "alternateName": "ProGen Bénin",
+            "url": "https://progenbenin.org",
+            "logo": "https://progenbenin.org/logo.svg",
+            "image": "https://progenbenin.org/og-cover.jpg",
+            "description": "Organisation non gouvernementale béninoise dédiée à l'éducation, au leadership féminin, aux STEM et à l'autonomisation durable des jeunes et des communautés rurales.",
+            "email": "contact@progenbenin.org",
+            "telephone": "+22969740000",
+            "address": {
+              "@type": "PostalAddress",
+              "streetAddress": "Arconville Lot 643, Parcelle K-A2",
+              "addressLocality": "Abomey-Calavi",
+              "postOfficeBoxNumber": "BP 1272",
+              "addressCountry": "BJ"
+            },
+            "areaServed": {
+              "@type": "Country",
+              "name": "Bénin"
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://progenbenin.org/#website",
+            "url": "https://progenbenin.org",
+            "name": "ProGen Bénin",
+            "inLanguage": "fr-FR",
+            "publisher": {
+              "@id": "https://progenbenin.org/#organization"
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body class="bg-white text-[#1A1A1A] antialiased selection:bg-[#F2E3C6] selection:text-[#1B2A5E]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

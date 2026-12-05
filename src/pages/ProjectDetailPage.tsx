@@ -110,44 +110,6 @@ export const ProjectDetailPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Objectifs */}
-          {project.objectives && project.objectives.length > 0 && (
-            <div className="mb-10 p-6 bg-[#F7F7F5] border border-[#E5E5E5] rounded-xl shadow-xs">
-              <h2 className="text-lg font-bold text-[#1B2A5E] mb-4">
-                Objectifs visés
-              </h2>
-              <ul className="space-y-2.5">
-                {project.objectives.map((obj, i) => (
-                  <li key={i} className="flex items-start gap-3 text-sm sm:text-base text-[#1A1A1A]">
-                    <span className="text-[#1B2A5E] font-bold select-none leading-tight" aria-hidden="true">
-                      ✓
-                    </span>
-                    <span>{obj}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Résultats / Impact */}
-          {project.results && project.results.length > 0 && (
-            <div className="mb-10 p-6 bg-white border border-[#E5E5E5] rounded-xl shadow-xs">
-              <h2 className="text-lg font-bold text-[#1B2A5E] mb-4">
-                Résultats obtenus & Impact direct
-              </h2>
-              <ul className="space-y-2.5">
-                {project.results.map((res, i) => (
-                  <li key={i} className="flex items-start gap-3 text-sm sm:text-base text-[#1A1A1A]">
-                    <span className="text-[#2E7D5B] font-bold select-none leading-tight" aria-hidden="true">
-                      ●
-                    </span>
-                    <span>{res}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
           {/* Médias & Documents joints */}
           <AttachedMediaSection media={project.media} />
 
