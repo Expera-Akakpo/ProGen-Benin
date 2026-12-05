@@ -422,7 +422,7 @@ async function runSchemaMigration() {
 
     // Synchronise l'administrateur défini dans les variables d'environnement vers la table admin_users
     const envEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-    const envPassword = process.env.ADMIN_PASSWORD || '';
+    const envPassword = (process.env.ADMIN_PASSWORD || '').replace(/[\r\n]+$/, '');
     if (envEmail && envPassword) {
       const passwordHash = hashPassword(envPassword);
       const existing = await pool.query(
@@ -448,16 +448,21 @@ async function runSchemaMigration() {
 }
 
 async function verifyDbUserPassword(password: string, storedHash: string): Promise<boolean> {
-  if (!storedHash) return false;
-  if (storedHash.includes(':')) {
-    return verifyPassword(password, storedHash);
-  }
-  if (storedHash.startsWith('$')) {
-    const res = await pool.query('SELECT (crypt($1, $2) = $2) AS matched;', [
-      password,
-      storedHash,
-    ]);
-    return Boolean(res.rows[0]?.matched);
+  const cleanHash = (storedHash || '').trim();
+  if (!cleanHash) return false;
+  try {
+    if (cleanHash.includes(':')) {
+      return verifyPassword(password, cleanHash);
+    }
+    if (cleanHash.startsWith('$')) {
+      const res = await pool.query('SELECT (crypt($1, $2) = $2) AS matched;', [
+        password,
+        cleanHash,
+      ]);
+      return Boolean(res.rows[0]?.matched);
+    }
+  } catch (err) {
+    console.error('[ProGen Bénin] Password verification warning:', err);
   }
   return false;
 }
@@ -468,7 +473,7 @@ async function verifyDbUserPassword(password: string, storedHash: string): Promi
 app.get('/api/auth/status', async (_req: Request, res: Response) => {
   try {
     const envEmail = (process.env.ADMIN_EMAIL || '').trim();
-    const envPassword = process.env.ADMIN_PASSWORD || '';
+    const envPassword = (process.env.ADMIN_PASSWORD || '').replace(/[\r\n]+$/, '');
     const envConfigured = Boolean(envEmail && envPassword);
 
     const countRes = await pool.query('SELECT COUNT(*)::int AS cnt FROM admin_users');
@@ -495,10 +500,64 @@ app.post('/api/auth/login', rateLimitAuth, async (req: Request, res: Response) =
     }
 
     const envEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-    const envPassword = process.env.ADMIN_PASSWORD || '';
+    const envPassword = (process.env.ADMIN_PASSWORD || '').replace(/[\r\n]+$/, '');
 
+    // 1. Les variables d'environnement ADMIN_EMAIL / ADMIN_PASSWORD priment toujours
+    if (
+      envEmail &&
+      envPassword &&
+      timingSafeTextMatch(email, envEmail) &&
+      timingSafeTextMatch(password, envPassword)
+    ) {
+      let admin = {
+        id: 'env-admin',
+        email: envEmail,
+        name: 'Administrateur ProGen Bénin',
+        role: 'admin',
+      };
+
+      try {
+        const existing = await pool.query(
+          'SELECT id, email, name, role FROM admin_users WHERE LOWER(TRIM(email)) = $1 LIMIT 1;',
+          [envEmail]
+        );
+        if (existing.rows.length > 0) {
+          const row = existing.rows[0];
+          admin = {
+            id: row.id,
+            email: row.email,
+            name: row.name || admin.name,
+            role: row.role || 'admin',
+          };
+          await pool.query('UPDATE admin_users SET last_login = NOW() WHERE id = $1;', [row.id]);
+        } else {
+          const passwordHash = hashPassword(envPassword);
+          const inserted = await pool.query(
+            `INSERT INTO admin_users (email, password_hash, name, role, last_login)
+             VALUES ($1, $2, $3, 'admin', NOW())
+             RETURNING id, email, name, role;`,
+            [envEmail, passwordHash, admin.name]
+          );
+          if (inserted.rows[0]) {
+            admin = {
+              id: inserted.rows[0].id,
+              email: inserted.rows[0].email,
+              name: inserted.rows[0].name || admin.name,
+              role: inserted.rows[0].role || 'admin',
+            };
+          }
+        }
+      } catch {
+        // Fallback stateless admin token si la table n'est pas encore prête
+      }
+
+      const token = signAdminToken(admin);
+      return res.json({ token, admin });
+    }
+
+    // 2. Sinon vérification contre les comptes enregistrés dans Neon (admin_users)
     const dbRes = await pool.query(
-      'SELECT id, email, password_hash, name, role FROM admin_users WHERE LOWER(email) = $1 LIMIT 1;',
+      'SELECT id, email, password_hash, name, role FROM admin_users WHERE LOWER(TRIM(email)) = $1 LIMIT 1;',
       [email]
     );
 
@@ -516,23 +575,6 @@ app.post('/api/auth/login', rateLimitAuth, async (req: Request, res: Response) =
         email: user.email,
         name: user.name || 'Administrateur',
         role: user.role || 'admin',
-      };
-      const token = signAdminToken(admin);
-      return res.json({ token, admin });
-    }
-
-    // Fallback direct check if env variables are set and DB sync didn't run
-    if (
-      envEmail &&
-      envPassword &&
-      timingSafeTextMatch(email, envEmail) &&
-      timingSafeTextMatch(password, envPassword)
-    ) {
-      const admin = {
-        id: 'env-admin',
-        email: envEmail,
-        name: 'Administrateur ProGen Bénin',
-        role: 'admin',
       };
       const token = signAdminToken(admin);
       return res.json({ token, admin });
